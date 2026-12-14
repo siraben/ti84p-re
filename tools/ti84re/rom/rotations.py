@@ -37,7 +37,37 @@ def reduce_radians(value):
 
 def sincos(value):
     """Ordinary real radians, OP1/OP2 at 02:7617; no signed-zero metadata."""
-    r, flags = reduce_radians(value)
+    return _reduced_pair(*reduce_radians(value))
+
+
+def reduce_degrees(value):
+    """Degree-mode branch at 737C. Keep the two guard digits from 7472."""
+    with localcontext() as ctx:
+        ctx.prec, ctx.rounding = 14, ROUND_HALF_UP
+        x = +Decimal(value)
+        if abs(x) >= 10**12:
+            raise ValueError("DOMAIN")
+        r = abs(x) % 360
+        negative = x < 0
+        if r > 180:
+            r = 360 - r
+            negative = not negative
+        flags = 3 if negative else 0
+        if r >= 90:
+            r -= 90
+            flags = (flags ^ 1) | 8
+        if r >= 45:
+            r = 90 - r
+            flags ^= 8
+        ctx.prec, ctx.rounding = 16, ROUND_DOWN
+        return r * Decimal(".01745329251994330"), flags
+
+
+def sincos_degrees(value):
+    return _reduced_pair(*reduce_degrees(value))
+
+
+def _reduced_pair(r, flags):
     if r < Decimal("1e-8"):
         return orient(r, Decimal(1), flags)
     exponent = r.adjusted()

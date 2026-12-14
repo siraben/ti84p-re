@@ -8,8 +8,8 @@ from identified calculators. Each link leads to the evidence for that subsystem.
 
 ### Floating-point table semantics
 
-Bound the error in the decimal rotations. Test degree conversion, tangent
-poles and large hyperbolic arguments. Does double rounding explain how TI
+Bound the error in the decimal rotations. Test tangent poles and large
+hyperbolic arguments. Replay the near-one logarithm branch at `02:6F45`. Does double rounding explain how TI
 generated the exceptional gain at `02:7299`?
 See [Floating point](floating-point.md).
 
