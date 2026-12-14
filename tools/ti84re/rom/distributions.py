@@ -1,7 +1,9 @@
 """Page 3A ordinary real paths. Decimal operators approximate TI arithmetic."""
 
 from decimal import Decimal as D, ROUND_HALF_UP, localcontext
-from math import exp, isfinite, lgamma, log, log1p, pi, sqrt
+from math import exp, floor, isfinite, log, log1p, pi, sqrt
+
+from ti84re.rom.decimal_fp import integer_power
 
 
 def coefficients(text):
@@ -64,13 +66,17 @@ def log_gamma(x):
         return (scale * horner(GAMMA_P, u) / horner((D(-1), *GAMMA_Q), u)).log10()
 
 
+def _ln_gamma(x):
+    return float(log_gamma(str(x))) * log(10)
+
+
 def gamma_tail(a, x, trace=None):
     """3A:4849 upper regularized gamma. Host double; trace series sums or deltas."""
     if not 0 < a <= 1e6 or not 0 <= x or not isfinite(x):
         raise ValueError("requires 0 < a <= 1e6 and finite x >= 0")
     if x == 0:
         return 1.0
-    scale = exp(a * log(x) - x - lgamma(a))
+    scale = exp(a * log(x) - x - _ln_gamma(a))
     if x < a:
         total = term = 1 / a
         i = 0
@@ -165,8 +171,87 @@ def beta_fraction(a, b, x, trace=None):
     return h
 
 
+def beta(a, b, x, trace=None):
+    """Regularized lower beta, 3A:4BDD. Fraction arithmetic uses host doubles."""
+    if not (a > 0 and b > 0 and 0 <= x <= 1):
+        raise ValueError("invalid beta arguments")
+    if x in (0, 1):
+        return float(x)
+    scale = exp(
+        _ln_gamma(a + b) - _ln_gamma(a) - _ln_gamma(b) + a * log(x) + b * log1p(-x)
+    )
+    if x < (a + 1) / (a + b + 2):
+        return scale * beta_fraction(a, b, x, trace) / a
+    return 1 - scale * beta_fraction(b, a, 1 - x, trace) / b
+
+
+def _index(x, cumulative):
+    k = floor(x)
+    if not cumulative and x != k:
+        raise ValueError("integer required for mass")
+    return k
+
+
+def binomial(n, p, x, *, cumulative=False):
+    """Scalar paths 3A:4480 and 45F0, excluding list generation."""
+    if n <= 0 or n != floor(n) or not 0 <= p <= 1:
+        raise ValueError("invalid binomial parameters")
+    k = _index(x, cumulative)
+    if k < 0 or k > n:
+        return float(cumulative and k > n)
+    if cumulative:
+        return 1.0 if k == n else beta(n - k, k + 1, 1 - float(p))
+    if p in (0, 1):
+        return float(k == p * n)
+    with localcontext() as ctx:
+        ctx.prec, ctx.rounding = 14, ROUND_HALF_UP
+        p = D(str(p))
+        q = 1 - p
+        total = log_gamma(n + 1) + n * q.log10()
+        total -= log_gamma(k + 1)
+        total -= log_gamma(n - k + 1)
+        return float(D(10) ** (total + k * (p / q).log10()))
+
+
+def poisson(rate, x, *, cumulative=False):
+    """3A:43C6 (log mass) or 480F (upper gamma)."""
+    if rate <= 0:
+        raise ValueError("positive rate required")
+    k = _index(x, cumulative)
+    if k < 0:
+        return 0.0
+    if cumulative:
+        return gamma_tail(k + 1, float(rate))
+    with localcontext() as ctx:
+        ctx.prec, ctx.rounding = 14, ROUND_HALF_UP
+        rate = D(str(rate))
+        exponent = k * rate.log10() - log_gamma(k + 1) - rate * D(".43429448190325")
+        return float(D(10) ** exponent)
+
+
+def geometric(p, x, *, cumulative=False):
+    """3A:46CC and 445E count trials starting at one."""
+    if not 0 <= p <= 1:
+        raise ValueError("invalid probability")
+    k = _index(x, cumulative)
+    if k < 1:
+        return 0.0
+    if p == 1:
+        return float(cumulative or k == 1)
+    with localcontext() as ctx:
+        ctx.prec, ctx.rounding = 14, ROUND_HALF_UP
+        p = D(str(p))
+        exponent = k if cumulative else k - 1
+        power = (
+            integer_power(1 - p, exponent)
+            if 1 <= exponent <= 99
+            else (1 - p) ** exponent
+        )
+        return float(1 - power if cumulative else p * power)
+
+
 def student_tail(t, df, trace=None):
-    """3A:47D2. Host lgamma/log stand in for the ROM elementary functions."""
+    """3A:47D2, reducing to the shared beta kernel."""
     if df <= 0:
         raise ValueError("positive degrees of freedom required")
     if not t:
@@ -177,11 +262,7 @@ def student_tail(t, df, trace=None):
         return 0.5
     if not x:
         return float(t < 0)
-    scale = exp(lgamma(a + b) - lgamma(a) - lgamma(b) + a * log(x) + b * log1p(-x))
-    if x < (a + 1) / (a + b + 2):
-        prob = scale * beta_fraction(a, b, x, trace) / a
-    else:
-        prob = 1 - scale * beta_fraction(b, a, 1 - x, trace) / b
+    prob = beta(a, b, x, trace)
     return 1 - prob / 2 if t < 0 else prob / 2
 
 
@@ -192,7 +273,7 @@ def inv_student(p, df, trace=None):
         raise ValueError("positive degrees of freedom required")
     t = float(inv_normal(p))
     target = float(1 - p)
-    norm = exp(lgamma((df + 1) / 2) - lgamma(df / 2)) / sqrt(df * pi)
+    norm = exp(_ln_gamma((df + 1) / 2) - _ln_gamma(df / 2)) / sqrt(df * pi)
     for _ in range(25):
         density = norm * (1 + t * t / df) ** (-(df + 1) / 2)
         step = (student_tail(t, df) - target) / density

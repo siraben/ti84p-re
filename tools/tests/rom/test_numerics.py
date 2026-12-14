@@ -41,6 +41,22 @@ class Numerics(unittest.TestCase):
         with self.assertRaises(ValueError):
             bracketed(lambda x: x * x + 1, -1, 1)
 
+    def test_discrete(self):
+        for f, args in [
+            (dist.binomial, (10, 0.3)),
+            (dist.geometric, (0.25,)),
+            (dist.poisson, (2,)),
+        ]:
+            with self.assertRaises(ValueError):
+                f(*args, 1.5)
+            for k in range(11):
+                cdf = f(*args, k + 0.5, cumulative=True)
+                self.assertAlmostEqual(
+                    cdf, sum(f(*args, j) for j in range(k + 1)), delta=2e-9
+                )
+        with self.assertRaises(ValueError):
+            dist.poisson(0, 0)
+
     def test_special_functions(self):
         for x in (".5", "1", "2.5", "5", "7.99", "8", "10", "10.5", "100"):
             self.assertAlmostEqual(
@@ -296,6 +312,53 @@ class Live(unittest.TestCase):
             [real(row[0]) for row in ev["43c5"]],
             [dist.log_gamma("10.5"), dist.log_gamma(10)],
         )
+
+    def test_discrete(self):
+        def menu(index, args):
+            scan = dict(
+                zip("0123456789.-", "21 22 1a 12 23 1b 13 24 1c 14 19 11".split())
+            )
+            fields = [" ".join(scan[c] for c in str(x)) for x in args]
+            return "36 17 " + "1 " * index + "9 " + " 9 ".join(fields) + " 9 9"
+
+        for index, f, params in [
+            (10, dist.binomial, (10, 0.5)),
+            (12, dist.poisson, (2,)),
+            (14, dist.geometric, (0.5,)),
+        ]:
+            for cdf, k in [(False, 3), (True, 3.5), (True, -1), (False, 1.5)]:
+                with self.subTest(index=index, cdf=cdf, k=k):
+                    keys = menu(index + cdf, (*params, k))
+                    ev = self.run_keys("2", "6a12,6a15", keys)
+                    self.assertTrue(ev["6a12"])
+                    if k == 1.5:
+                        self.assertFalse(ev["6a15"])
+                        continue
+                    actual = float(real(ev["6a15"][0][0]))
+                    self.assertAlmostEqual(
+                        actual, f(*params, k, cumulative=cdf), delta=3e-13
+                    )
+            if index == 10:
+                ev = self.run_keys("3a", "42db,4529", menu(index, (*params, 3)))
+                self.assertEqual([real(r[0]) for r in ev["42db"]], [11, 4, 8])
+                self.assertEqual(real(ev["4529"][0][0]), D("-.9311187105926"))
+            if index == 12:
+                ev = self.run_keys("3a", "4849", menu(13, (2, 3.5)))
+                self.assertEqual([real(op) for op in ev["4849"][0][:2]], [4, 2])
+        for index, args, expected in [
+            (10, (10, 0, 0), 1),
+            (11, (10, 0, 3), 1),
+            (12, (0, 0), None),
+            (13, (0, 0), None),
+            (14, (0, 3), 0),
+            (14, (1, 1), 1),
+            (15, (0, 3), 0),
+        ]:
+            ev = self.run_keys("2", "6a12,6a15", menu(index, args))
+            self.assertTrue(ev["6a12"])
+            self.assertEqual(
+                [real(r[0]) for r in ev["6a15"]], [] if expected is None else [expected]
+            )
 
     def test_distribution_dispatch(self):
         # Select menu items 1 through G by position, avoiding alpha lock.
