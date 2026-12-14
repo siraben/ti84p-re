@@ -38,7 +38,7 @@
             const path_to_root = "";
             const default_light_theme = "navy";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-ee27184d.js";
+            window.path_to_searchindex_js = "searchindex-33d83146.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-dfcf5070.js"></script>
@@ -186,8 +186,8 @@ emulator. The <a href="#physical-hardware-work">hardware questions</a> need meas
 from identified calculators. Each link leads to the evidence for that subsystem.</p>
 <h2 id="static-analysis-work"><a class="header" href="#static-analysis-work">Static-analysis work</a></h2>
 <h3 id="floating-point-table-semantics"><a class="header" href="#floating-point-table-semantics">Floating-point table semantics</a></h3>
-<p>Bound the error in the decimal rotations. Test degree conversion, tangent
-poles and large hyperbolic arguments. Does double rounding explain how TI
+<p>Bound the error in the decimal rotations. Test tangent poles and large
+hyperbolic arguments. Replay the near-one logarithm branch at <code>02:6F45</code>. Does double rounding explain how TI
 generated the exceptional gain at <code>02:7299</code>?
 See <a href="floating-point.html">Floating point</a>.</p>
 <h3 id="numerical-calculus-and-finance"><a class="header" href="#numerical-calculus-and-finance">Numerical calculus and finance</a></h3>

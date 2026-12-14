@@ -39,7 +39,7 @@
             const path_to_root = "";
             const default_light_theme = "navy";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-ee27184d.js";
+            window.path_to_searchindex_js = "searchindex-33d83146.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-dfcf5070.js"></script>
@@ -12522,29 +12522,41 @@ separate the accumulator entries: <code>_EToX</code> uses <code>fp_add_mantissa<
 \caption{Logarithm by pseudo-division (table $c_k=\log_{10}(1+10^{-k})$ at \texttt{02:7181})}
 \begin{algorithmic}
 \REQUIRE reduced mantissa $x_0 \in [1,10)$, working value $x \gets x_0$, accumulator $L \gets 0$
-\FOR{$k = 0$ \TO $15$}
+\FOR{$k = 0$ \TO $8$}
     \WHILE{$x \cdot (1+10^{-k}) \le 10$}
         \STATE $x \gets x + (x \gg k\text{ digits})$ \COMMENT{$\times(1+10^{-k})$ is a BCD shift-add}
         \STATE $L \gets L + c_k$
     \ENDWHILE
 \ENDFOR
-\RETURN $\log_{10}x_0 \approx 1 - L$ \COMMENT{$x$ driven toward $10$, base conversion multiplies by $\ln 10$}
+\STATE $d \gets \lfloor (10-x)10^{14} \rfloor$ \COMMENT{seven digits, including leading zeros}
+\FOR{$k = 9$ \TO $15$}
+    \STATE $L \gets L + d_k c_k$ \COMMENT{read digits of $d$ left to right}
+\ENDFOR
+\RETURN $\log_{10}x_0 \approx 1 - L$
 \end{algorithmic}
 \end{algorithm}
 </code></pre>
-<p>The two passes split the coarse digits ($k=0\ldots7$) from the fine digits
-($k=8\ldots15$). <code>fp_constant_table</code> (<code>02:7D42</code>) supplies $\ln 10$ as row 6
-through <code>fp_mul_indexed_constant</code>; <code>_LogX</code> skips that final multiply.</p>
+<p><code>6FAD</code> tests bit 3 of the <strong>old</strong> index after incrementing it. The last
+shift-add therefore uses row 8. For <code>log(2)</code> the working mantissa at <code>6FB1</code>
+is <code>9999999911706033</code> and the log accumulator is <code>6989700005014611</code>.
+The deficit from $10^{16}$ is <code>88293967</code>. The digits <code>8829396</code> give the
+repetition counts for rows 9–15. No more trial shifts occur. Exact hits
+such as <code>log(5)</code> take <code>6FEE</code> instead. <code>_LnX</code> multiplies the rounded common
+log by constant 6, <code>2.302585092994046</code>.</p>
 <p><strong>Exponential.</strong> <code>_EToX</code>/<code>_TenX</code> (<code>02:7066</code>+) reverse the recurrence, consuming the fractional part $y$ by subtracting $\log_{10}(1+10^{-k})$ while building a product of the factors $1+10^{-k}$. Both paths visit table selectors in increasing order.</p>
 <pre><code class="language-pseudocode">\begin{algorithm}
 \caption{Exponential by pseudo-multiplication (inverse recurrence)}
 \begin{algorithmic}
-\REQUIRE $y_0 = $ fractional part of $x\log_{10}e$, residual $y \gets y_0$, accumulator $A \gets 1$
+\REQUIRE $y_0 = $ fractional part of the base-ten exponent, residual $y \gets y_0$
 \FOR{$k = 0$ \TO $15$}
-    \WHILE{$y \ge c_k$}
-        \STATE $y \gets y - c_k$
-        \STATE $A \gets A + (A \gg k\text{ digits})$ \COMMENT{$\times(1+10^{-k})$}
-    \ENDWHILE
+    \STATE $d_k \gets \min(9,\lfloor y/c_k \rfloor)$
+    \STATE $y \gets y - d_k c_k$
+\ENDFOR
+\STATE $A \gets 1 + \sum_{k=9}^{15} d_k 10^{-k}$
+\FOR{$k = 0$ \TO $8$}
+    \FOR{$j = 1$ \TO $d_k$}
+        \STATE $A \gets A + (A \gg k\text{ digits})$
+    \ENDFOR
 \ENDFOR
 \RETURN $10^{y_0} \approx A$
 \end{algorithmic}
@@ -12552,17 +12564,16 @@ through <code>fp_mul_indexed_constant</code>; <code>_LogX</code> skips that fina
 </code></pre>
 <p><code>logexp_digit_table</code> powers ln, log, eˣ, and 10ˣ. <code>fp_constant_table</code>
 supplies the base-conversion and trig-reduction constants. [confirmed]</p>
-<blockquote>
-<p><strong>Dynamic confirmation.</strong> Traced under headless TilEm: <code>ln(2)</code>
-(<a href="https://github.com/siraben/ti84p-re/blob/main/tools/macros/ln2.macro"><code>ln2.macro</code></a>) drives <code>_LnX</code>, whose selector
-(<code>02:6F94</code>) steps <code>A=00…07</code> then <code>08…0F</code> (the coarse/fine split at the <code>6FAD AND 0x8</code>
-/ <code>6FD3 BIT 4</code> tests), walking successive <code>02:7181</code> rows with a per-step
-shift-add, then fetches $\ln 10$ via <code>LD A,6</code><br><code>CALL ram:2362</code> and multiplies.
-<code>e^{1}</code> (<a href="https://github.com/siraben/ti84p-re/blob/main/tools/macros/exp1.macro"><code>exp1.macro</code></a>) drives <code>_EToX</code>, which consumes
-the inverse recurrence with increasing table indices (the inner step is <code>fp_sub_mantissa</code> <code>1d37</code>, the
-accumulator add <code>fp_add_mantissa</code> <code>1cb9</code>), selector sweeping <code>00…0F</code> under the
-<code>710A CP 0x0F</code> bound. On-screen results: <code>.6931471806</code> and <code>2.718281828</code>.</p>
-</blockquote>
+<p><strong>TilEm replay.</strong> For <code>10^.5</code>, <code>7142</code> holds <code>1477255838667890</code> in OP4
+and residual 3 in OP1. <code>714B</code>–<code>7156</code> copies the last seven digits into the
+seed <code>1000000008667890</code>. Rows 0–8 then give <code>3162277660168381</code> at <code>7169</code>.
+For <code>10^(−2.3)</code> the exponent is −3 and the fractional part is .7. At ±99
+both powers reach normalization; ±100 instead enter <code>7053</code>, where negative
+inputs return zero and positive inputs raise overflow. The
+<a href="https://github.com/siraben/ti84p-re/blob/main/tools/tests/rom/test_logexp.py">replay tests</a>
+compare packed counts, residuals and mantissas, including the guarded
+conversion by <code>log10(e)</code> for <code>e^x</code>. The separate near-one log path below
+is outside this model.</p>
 <p><code>_SinCosRad</code> uses the same recurrence shape on the range-reduced angle.
 <code>trig_recurrence_table_a</code> (<code>02:7201</code>) and
 <code>trig_recurrence_table_b</code> (<code>02:7281</code>) each contain eight rows with two
@@ -12706,6 +12717,15 @@ pair before operation selection. In <code>fnInt(sin(100X),X,0,1)</code> the inde
 radian model matches all <strong>375</strong> integrand results and all 25 pairs of
 Gauss and Kronrod estimates as stored decimals. These are finite witnesses,
 not a global accuracy guarantee.</p>
+<h4 id="degree-mode-confirmed"><a class="header" href="#degree-mode-confirmed">Degree mode [confirmed]</a></h4>
+<p>The OS reduces degrees <strong>before</strong> converting to radians. <code>737C</code> uses a
+360-degree period; values above 180 reflect and change sign. <code>7416</code> and
+<code>7454</code> fold at 90 and 45 degrees. <code>7472</code> calls <code>ram:235D</code>, multiplying the
+reduced angle by constant 5 (<code>.01745329251994330</code>) with two guard digits.
+For <code>60°</code> the argument at <code>7489</code> is <code>.5235987755982990</code> with swap bit 3 set.
+For <code>100000000000°</code> the remainder is 280 degrees and the kernel receives
+<code>.1745329251994330</code> with flags <code>0Bh</code>. The tests switch MODE to Degree and
+compare both output coordinates at <code>7617</code> for 16 inputs.</p>
 <h4 id="scale-changes-and-hyperbolic-mode-confirmed"><a class="header" href="#scale-changes-and-hyperbolic-mode-confirmed">Scale changes and hyperbolic mode [confirmed]</a></h4>
 <p><code>02:76AD</code>–<code>76BA</code> skips the recurrence below biased exponent <code>78h</code>, using the
 small-argument pair $(r,1)$. Otherwise the first zero-based table index is
@@ -25668,8 +25688,8 @@ emulator. The <a href="#physical-hardware-work">hardware questions</a> need meas
 from identified calculators. Each link leads to the evidence for that subsystem.</p>
 <h2 id="static-analysis-work"><a class="header" href="#static-analysis-work">Static-analysis work</a></h2>
 <h3 id="floating-point-table-semantics"><a class="header" href="#floating-point-table-semantics">Floating-point table semantics</a></h3>
-<p>Bound the error in the decimal rotations. Test degree conversion, tangent
-poles and large hyperbolic arguments. Does double rounding explain how TI
+<p>Bound the error in the decimal rotations. Test tangent poles and large
+hyperbolic arguments. Replay the near-one logarithm branch at <code>02:6F45</code>. Does double rounding explain how TI
 generated the exceptional gain at <code>02:7299</code>?
 See <a href="#floating-point-engine">Floating point</a>.</p>
 <h3 id="numerical-calculus-and-finance"><a class="header" href="#numerical-calculus-and-finance">Numerical calculus and finance</a></h3>
