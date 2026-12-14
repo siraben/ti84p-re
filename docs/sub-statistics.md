@@ -537,7 +537,32 @@ its distance from one is below `3e-7` (`79h` exponent and `30h` mantissa
 threshold) or zero. `4D43`–`4D48` also stops at a three-digit iteration count.
 These recurrences resemble the incomplete-function routines in *Numerical
 Recipes*; similarity does not establish derivation. The executable model
-uses host logs and gamma for the scale, not an exact TI arithmetic emulator.
+uses the reconstructed base-ten log gamma for the scale. Natural logs,
+exponentiation and the fractions still use host arithmetic.
+
+### Scalar discrete distributions [confirmed]
+
+All three families distinguish an integer **mass** argument from a cumulative
+cutoff. In TilEm, `1.5` reaches the call at `02:6A12` but does not return
+through `6A15` for any of the three mass functions. Cumulative functions use
+`floor(x)` and return zero below the support. The following formulas describe
+the scalar paths, not the optional list output.
+
+- **Binomial.** `3A:4480` handles `p=0` and `p=1` as point masses. Otherwise
+  `44BB` forms the odds $p/(1-p)$. The three `42DB` arguments are $n+1$,
+  $k+1$ and $n-k+1$. The ROM adds the base-ten log of the binomial coefficient
+  to $n\log_{10}(1-p)+k\log_{10}(p/(1-p))$ before raising ten to the result.
+  For `(10,.5,3)` the arguments are `11,4,8`; `4529` receives `−.9311187105926`
+  and `452C` returns `.11718749999989`. The CDF uses $I_{1-p}(n-k,k+1)$
+  at `4628` for $0\le k<n$, not a sum of mass calls.
+- **Poisson.** `43C6` requires a positive rate. `440D` exponentiates
+  $k\log_{10}\lambda-\log_{10}\Gamma(k+1)-\lambda\log_{10}e$.
+  The CDF at `480F` passes $(k+1,\lambda)$ to upper gamma `4849`:
+  input `(2,3.5)` gives `(4,2)`. Neither zero-rate command returns normally.
+- **Geometric.** `46CC` counts trials from one: $p(1-p)^{k-1}$. `445E`
+  uses $1-(1-p)^k$. Both accept `p=0` and return zero at `k=3`; `p=1`
+  gives unit mass at the first trial. For `(.5,3.5)`, `4477` raises `.5` to
+  the third power and the CDF returns `.875`.
 
 ### Inverse Student's t [confirmed]
 

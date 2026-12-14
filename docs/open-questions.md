@@ -37,7 +37,7 @@ inferring its behavior from nearby comparisons. See [TABLE and Y-variables](sub-
 
 ### Statistics command families
 
-Recover discrete probability recurrences and test distribution endpoints.
+Trace list-valued distributions, extreme tails and the beta reflection tie.
 Map the `3A:7DF4` pointers to test-menu entries and find
 which tests store `TStat` at `3A:54D7`. Check candidate `PStat`–`SStat`
 references against instruction boundaries and callers. Page `39` visits
