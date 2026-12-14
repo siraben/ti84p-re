@@ -39,7 +39,7 @@
             const path_to_root = "";
             const default_light_theme = "navy";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-33d83146.js";
+            window.path_to_searchindex_js = "searchindex-5274eea7.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-dfcf5070.js"></script>
@@ -13272,44 +13272,22 @@ different routine on <code>page 0x02</code> (≈<code>02:5939</code>, comparator
 <a href="#sorta-and-sortd-list-sorting-confirmed">Matrices and lists</a>.</p>
 <hr>
 <h2 id="accumulation-pass-confirmed"><a class="header" href="#accumulation-pass-confirmed">Accumulation pass [confirmed]</a></h2>
-<p>This builds the power-sums for 1/2-Var Stats and the regression sum-setup. It makes a
-single pass over the data list(s), accumulating the power-sums needed for the
-mean, variance, and least-squares normal equations. Read from disassembly:</p>
-<pre><code class="language-z80">6572: CALL 6f90/6f7d         ; default freq = 1 if no freq list given
-6584: CALL 21bb              ; if freq list present, length-check vs x-list
-                             ;   → _ErrDimMismatch (2715) on mismatch
-658a: LD HL,(84d3)          ; HL = first element ptr; DE = element count
-6590: LD A,(8a36)           ; dispatch on command:
-   CP 8 (Med-Med) → jump to the resistant-line path (760f/75e4 → 79b9)
-   else compute the matrix dimension from the degree:
-        CP 1c/25/19/9 → dim=4
-        CP 5 (CubicReg) NC → dim+? ; default
-   65c1: A = dim
-   SUB 2
-   PUSH AF
-65cd: set up x/y element pointers (84d5/84d7/84db)
-65f0: ---- per-element accumulator init ----
-   LD DE,8a3a ; … CALL 1a92  ; StatN slot
-   LD DE,8a94                ; YMean/Σy slots
-   CALL 110f                 ; allocate the sums matrix (84d9 = base)
-6646..66fe: ---- per-element loop ----
-   6f6a  : conditionally logarithm-transform the current operand
-   28e4/2297 : loop bound (RST FPSub / compare)
-   6567  : helper = (RST 8: OP1→OP2)
-   LD HL,(84af)
-   CALL 6f7d ; _FPMult (238b)
-           → forms the running power x^k · freq
-   238a  : _FPSquare (Σx²)
-   238b  : _FPMult   (Σxy, Σx^(i+j))
-   RST 30: _FPAdd    → accumulate into the matrix cell / Σ-slot
-   2999/29db/29a2 : guard-clear / OP-shuffle helpers
-   66fe: JP C,6655  ; loop while elements remain
-</code></pre>
-<p>So one pass builds, for a degree-<em>d</em> fit, the symmetric moment matrix of
-power-sums <code>Σxⁱ</code> (i = 0 … 2d) and the right-hand side <code>Σxⁱy</code>, stored as a small
-2-D array reached by the RAM trampoline helpers <code>00:3A8F</code>/<code>3AA1</code>/<code>3AA7</code>/<code>3AAD</code>/<code>3AB9</code>
-(matrix-element get/set by <code>(row B, col C)</code>). <code>StatN</code>, <code>SumX</code>, <code>SumXSqr</code>, <code>SumY</code>,
-<code>SumYSqr</code>, <code>SumXY</code>, <code>MinX/MaxX/MinY/MaxY</code> are filled here directly. [confirmed]</p>
+<p>The regression path does not build the whole matrix in a single walk over
+the lists. For an unweighted degree-$d$ polynomial, write $u=x-\bar x$ and
+$v=y-\bar y$. With indices starting at zero the augmented system contains</p>
+<p>$$M_{ij}=\sum u^{i+j},\qquad b_i=\sum u^i v,\qquad 0\le i,j\le d.$$</p>
+<p>The fit uses centered values even though named statistics such as <code>SumX</code>
+refer to the original samples. <code>65C1</code> sets the row count, <code>662B</code> allocates
+the matrix and <code>662E</code> saves its address at <code>84D9h</code>. The loops at <code>6643</code>
+and <code>6646</code> choose a triangle entry. <code>6655</code>–<code>66FE</code> revisits the samples for
+that entry. <code>6663</code> subtracts the X mean and <code>66A5</code> subtracts the Y mean
+when forming the right-hand side. <code>670F</code> and <code>671B</code> write symmetric entries;
+<code>672E</code> writes the final column. BC holds the one-based row and column.</p>
+<p>For five samples, traces of degrees 1 through 4 reach <code>6663</code> <strong>15, 30, 50,
+75</strong> times and <code>66A5</code> <strong>10, 15, 20, 25</strong> times. These counts match one X
+scan per lower-triangle entry and one Y scan per right-hand-side entry.
+The <a href="https://github.com/siraben/ti84p-re/blob/main/tools/ti84re/rom/linear.py">replay</a>
+covers full-rank, unweighted fits, not the separate frequency and transform paths.</p>
 <p><strong>Non-polynomial regressions transform first</strong> [confirmed]: the front-end at
 <code>658a</code>+ checks the command code and, for <code>ExpReg</code>/<code>PwrReg</code> (<code>ln y</code>),
 <code>LnReg</code>/<code>PwrReg</code> (<code>ln x</code>), pre-applies the logarithm to each element before
@@ -13349,18 +13327,18 @@ the population path divides by <code>n</code>, the sample path first does <code>
 (<code>00:2294</code>, n−1) — confirmed at <code>3A:677C</code>. <code>x̄ = Σx / n</code> via <code>_FPDiv</code>. [confirmed]</p>
 <hr>
 <h2 id="regression-solver-confirmed"><a class="header" href="#regression-solver-confirmed">Regression solver [confirmed]</a></h2>
-<p>For a polynomial fit the moment matrix from the <a href="#accumulation-pass-confirmed">accumulation pass</a> is the augmented normal-equations
-matrix <code>[ M | Σxⁱy ]</code>. <code>_OneVar</code> solves it in place by Gauss-Jordan elimination
-(not a closed-form determinant), then writes the coefficients to <code>QuadA…QuartE</code>.</p>
-<pre><code class="language-z80">67c6: build/copy the augmented matrix; 84d9 = base
-67d4..67e3: scale the pivot row
-67ec: LD BC,0202
-CALL 3aad        ; pivot element (2,2)
-67f7: CALL 212d                     ; zero guard -&gt; _ErrDomain (84h)
-67fa: RST 8 ; …                     ; pivot reciprocal
-6804: CALL 2541 (_FPDiv)            ; divide row by pivot
-680d..6815: elimination loop
-</code></pre>
+<p><code>67D4</code>–<code>67E3</code> saves the nonconstant right-hand-side entries on the FPS for
+the correlation calculation. The solve depends on the row count:</p>
+<ul>
+<li><strong>Linear:</strong> <code>67EC</code> reads the centered sum of squares at <code>(2,2)</code>. <code>67F7</code>
+rejects zero with DOMAIN. <code>6804</code> divides the centered cross-product by
+that sum and <code>681E</code> writes zero for the centered intercept.</li>
+<li><strong>Quadratic through quartic:</strong> <code>6824</code> calls <code>_ROWECH_POLY</code> (<code>4627h</code> →
+<code>02:464D</code>). This entry computes its threshold from the square coefficient
+block, restores the augmented width and joins the row reducer at <code>4677</code>,
+not the public <code>ref(</code>/<code>rref(</code> entry at <code>4663</code>. Carry is clear, so the loop
+eliminates above and below each pivot.</li>
+</ul>
 <p>The <code>3A:6845</code>–<code>6891</code> cluster, byte by byte:</p>
 <pre><code class="language-text">6845  CALL 3939  (cross_page_jump)   ; OP1 = √OP1 (_SqRoot at 02:6E38)
 6848  RST 08h   (_OP1ToOP2)          ; OP2 = √…
@@ -13388,12 +13366,12 @@ CALL 3aad        ; pivot element (2,2)
 accumulates a column-weighted residual sum over the augmented matrix. When the
 denominator is nonzero, it stores <code>r²</code> for linear fits or <code>R²</code> for higher-order
 fits in separate statVar slots at <code>0x8C05</code> and <code>0x8C0E</code>. [confirmed]</p>
-<pre><code class="language-z80">68d6..6953: back-substitution — each coeff = (rhs − Σ known·M) / pivot
-   (3aa7/3aa1 matrix access, 238b _FPMult, RST 30/RST 8 accumulate,
-    24bd _InvOP1S to subtract, 2541 _FPDiv)
-   each solved coefficient is stored via 69af → CALL 3ab9 (matrix set)
-       then copied out to the QuadA..QuartE statVars block.
-</code></pre>
+<p><code>6891</code> adds the Y mean back to the constant term. <code>68A1</code>–<code>68DA</code> builds
+Pascal coefficients. <code>68E2</code>–<code>6919</code> multiplies them by successive powers
+of the negative X mean. For each degree $i$ in ascending order, <code>691B</code>–<code>6953</code>
+adds $c_i\binom{i}{j}(-\bar x)^{i-j}$ to each lower coefficient $c_j$.
+This translates the polynomial back to X; it is not a second solve. <code>6978</code>
+stores the coefficients highest power first from <code>8AEEh</code>.</p>
 <ul>
 <li>
 <p>The zero guard at <code>3A:67F7</code> calls <code>ram:212D</code>.
@@ -13451,20 +13429,21 @@ path is [confirmed]. The quartile rule is [standard].</li>
 <p>The five-number summary <code>(minX, Q1, Med, Q3, maxX)</code> is what the MED/box-plot
 stat plot reads back out of <code>statVars</code>.</p>
 <hr>
-<h2 id="worked-two-variable-statistics-and-regression-flow-hypothesis"><a class="header" href="#worked-two-variable-statistics-and-regression-flow-hypothesis">Worked two-variable statistics and regression flow [hypothesis]</a></h2>
-<ol>
-<li>Parser pushes the list args, sets <code>A = command token</code>, <code>bcall(_OneVar)</code>.</li>
-<li><code>_OneVar</code> parses args → x-list ptr <code>(84D3)</code>, y-list <code>(84D5)</code>, freq <code>(84DB)</code>;
-saves the model code to <code>stat_calc_command</code>.</li>
-<li><strong>Accumulation pass:</strong> one walk of L1/L2 building <code>n, Σx, Σx², Σy, Σy², Σxy</code> and <code>minX/maxX/minY/maxY</code> into <code>statVars</code>, plus the 2×2 moment matrix.</li>
-<li><strong>Moments:</strong> $\bar x=\tfrac{\sum x}{n}$, $\bar y=\tfrac{\sum y}{n}$; the sample/population
-spreads $S_x,\sigma_x,S_y,\sigma_y$ via the variance helper (divide by $n-1$ vs $n$).</li>
-<li><strong>Solve:</strong> Gauss-Jordan on the normal equations $\left[\begin{array}{cc|c}\sum 1&amp;\sum x&amp;\sum y\\\sum x&amp;\sum x^2&amp;\sum xy\end{array}\right]$ →
-<code>b=slope</code>, <code>a=intercept</code> → <code>QuadA/QuadB</code>; <code>r</code> → <code>Corr</code>, <code>r²</code> → its separate stat-variable slot; equation → <code>RegEQ</code>,
-pasted into <code>Y1</code>.</li>
-<li>Results displayed by the STAT-CALC report screen; all of x̄/Σx/…/a/b/r persist
-in <code>statVars</code> for later recall by name (<code>_Rcl_StatVar</code>).</li>
-</ol>
+<h2 id="worked-two-variable-statistics-and-regression-flow-confirmed"><a class="header" href="#worked-two-variable-statistics-and-regression-flow-confirmed">Worked two-variable statistics and regression flow [confirmed]</a></h2>
+<p>Store <code>{1,2,3,4,5}</code> in L1 and <code>{6,11,18,27,38}</code> in L2. The means are 3 and
+20. Choose STAT → CALC → LinReg(ax+b). The division at <code>6804</code> is <code>80/10</code>;
+the stores at <code>6978</code> are <code>8,−4</code>. With the same lists, QuadReg builds</p>
+<pre><code class="language-text"> 5   0  10 |  0
+ 0  10   0 | 80
+10   0  34 | 14
+</code></pre>
+<p>The three pivots at <code>02:46DC</code> are <code>10,10,−7</code>. The centered fit is
+$v=u^2+8u-2$. Substituting $u=x-3$ and adding 20 gives $x^2+2x+3$.
+TilEm records <code>1,2,3</code> at <code>6978</code>. The
+<a href="https://github.com/siraben/ti84p-re/blob/main/tools/tests/rom/test_linear.py">live tests</a>
+also check every matrix and coefficient entry for cubic and quartic data.
+For $y=x^4$ the stored leading coefficient is <code>1.0000000000140</code> and the
+constant term is <code>4.34e-10</code>, not exactly 1 and 0.</p>
 <hr>
 <h2 id="stat-plots-standard"><a class="header" href="#stat-plots-standard">Stat plots [standard]</a></h2>
 <p>Stat plots (Scatter <code>tScatter=FE</code>, xyLine <code>FD</code>, Histogram <code>tHist=FC</code>, box plots
@@ -13695,7 +13674,7 @@ accumulate list elements (3A:6572)
     ↓
 command-specific work includes
     ├─ moments and standard deviations
-    ├─ polynomial fit via Gauss-Jordan (3A:67C6)
+    ├─ linear division or polynomial row reduction (3A:67C6)
     └─ medians and quartiles via the internal sort (3A:7935)
 </code></pre>
 <p>Numeric results occupy slots in <code>statVars</code> starting at <code>8A3Ah</code>.
@@ -13710,14 +13689,14 @@ Regression also produces the fitted equation, <code>RegEQ</code>.</p>
 </thead>
 <tbody>
 <tr><td><code>3A:6420</code></td><td><code>_OneVar</code></td><td>Shared 1/2-Var and regression entry, id 0x4BA3</td></tr>
-<tr><td><code>3A:6572</code></td><td><code>onevar_accumulate</code></td><td>one-pass power-sum accumulation loop</td></tr>
+<tr><td><code>3A:6572</code></td><td><code>onevar_accumulate</code></td><td>moment matrix setup and repeated list scans</td></tr>
 <tr><td><code>3A:6567</code></td><td><code>onevar_powmul</code></td><td>running power·freq product (OP1→OP2, ×)</td></tr>
 <tr><td><code>3A:6345</code></td><td><code>onevar_frame_teardown</code></td><td>restore stat error frame</td></tr>
 <tr><td><code>3A:6352</code></td><td><code>onevar_frame_teardown_tail</code></td><td>on-error tail calling <code>onevar_frame_teardown</code></td></tr>
 <tr><td><code>3A:6984</code></td><td><code>stat_stddev_pop</code></td><td>population variance/σ finalize (÷ n)</td></tr>
 <tr><td><code>3A:6989</code></td><td><code>stat_stddev_samp</code></td><td>sample variance/S finalize (÷ n−1)</td></tr>
 <tr><td><code>3A:6998</code></td><td><code>stat_var_core</code></td><td>(Σx²−n·x̄²) variance core + √</td></tr>
-<tr><td><code>3A:67C6</code></td><td><code>reg_gauss_solve</code></td><td>Gauss-Jordan solve of normal equations</td></tr>
+<tr><td><code>3A:67C6</code></td><td><code>reg_gauss_solve</code></td><td>linear slope or polynomial row reduction</td></tr>
 <tr><td><code>3A:69AF</code></td><td><code>reg_store_coeff</code></td><td>write a solved coefficient (matrix set)</td></tr>
 <tr><td><code>00:3A8F</code>/<code>3AA1</code>/<code>3AA7</code>/<code>3AAD</code>/<code>3AB9</code></td><td><code>stat_mtx_index/get/set</code></td><td>RAM trampolines for sums-matrix element access by (row,col)</td></tr>
 <tr><td><code>3A:6F6A</code></td><td>conditional logarithm helper</td><td>apply <code>_LnX</code> when the model selector and caller mask require it</td></tr>
@@ -13809,8 +13788,8 @@ indexing on the data layout, not on an archive-record header.</p>
 </li>
 <li>
 <p>One shared pivoted matrix engine (<code>02:42A6</code>) implements matrix inverse <code>[A]⁻¹</code>
-(flag <code>0x00</code>) and <code>det(</code> (flag <code>0x40</code>) with partial pivoting. <code>rref(</code>/<code>ref(</code> are
-the same elimination family.</p>
+(flag <code>0x00</code>) and <code>det(</code> (flag <code>0x40</code>) by pivoted Crout factorization.
+<code>rref(</code> and <code>ref(</code> share a separate reducer with polynomial regression.</p>
 </li>
 </ul>
 <hr>
@@ -14085,25 +14064,22 @@ targets <code>33:5F83</code> through the same mechanism. [confirmed]</p>
 walk at <code>02:412A</code> is the transpose copy (§ transpose); the add/sub element-loop driver is a
 sibling in the same <code>412A</code>–<code>414E</code> family and is inferred here. [standard]</p>
 <h3 id="a--b--matrix-multiply-confirmed"><a class="header" href="#a--b--matrix-multiply-confirmed"><code>[A] * [B]</code> — matrix multiply [confirmed]</a></h3>
-<p>The multiply body is at <code>02:40BA</code>. It is not a defined function in the disassembly (so the
-decompiler/MCP can’t reach it), so this was decoded from <code>rom.bin</code> directly with <code>z80dasm</code>,
-cross-checked against a routine Ghidra <em>does</em> define. The body is called from <code>02:5FFF</code> (the
-<code>*</code> operator handler, in the <code>02:5FE6</code> region) and reused from <code>02:4605</code> and <code>02:5B39</code>. (<code>0x40BA</code>
-is also the <code>_SinCosRad</code> bcall ID in ti83plus.inc — a hex coincidence, unrelated to this page-02
-address.)</p>
-<p><code>40BA</code> is a classic O(n³) triple loop with an FP accumulator:</p>
-<pre><code class="language-text">for each result cell (i,j):                  # counters at 84B7, 84B4
-    for k = 1 .. inner:                      # inner counter at 84AF
-        load [A](i,k)          (403C mele_adr_af_jp)
-        multiply by [B](k,j)   (47B9 / 0166F  FP multiply)
-        accumulate             (479F)
-    store acc -&gt; [C](i,j)      (4064 / 405A)
+<p>For two matrix literals joined by <code>*</code>, TilEm reaches <code>02:5B39</code> → <code>02:40BA</code>.
+The ROM also calls the same loop at <code>02:4605</code> and <code>02:5FFF</code>. The bcall ID
+<code>40BAh</code> names <code>_SinCosRad</code> and has no connection to this address.</p>
+<pre><code class="language-text">for i = A.rows down to 1:
+    for j = B.columns down to 1:
+        s = 0
+        for k = A.columns down to 1:
+            s = s + A[i,k] * B[k,j]
+        C[i,j] = s
 </code></pre>
-<p>The three <code>dec (hl)</code> counters (<code>84AF</code> inner, <code>84B4</code>, <code>84B7</code>) each have a <code>jr nz</code> back-edge
-(<code>40E5</code>, <code>40F9</code>, <code>4100</code>); an inner-dim mismatch (<code>A.cols ≠ B.rows</code>) raises <code>_ErrDimMismatch</code>. An
-<code>n×n</code> product is <code>n³</code> <code>TIFloat</code> multiply+add steps. [confirmed] The body comes
-from direct <code>rom.bin</code> decoding; callers <code>02:5FFF</code>, <code>02:4605</code>, and <code>02:5B39</code>
-are byte-verified.</p>
+<p>The order matters because each multiply and add rounds separately. <code>40D0</code>
+has the two operands, <code>40D9</code> the partial sum, and <code>40F2</code> the cell to store.
+For <code>[[1,2][3,4]]*[[5,6][7,8]]</code> the first two pairs are <code>(4,8)</code> and <code>(3,6)</code>.
+The partial sums are <code>32,50</code>, and the four stores are <code>50,43,22,19</code>.
+The inner counters are <code>84AFh</code> and <code>84B4h</code>; <code>84B7h</code> and <code>84B8h</code> count
+output columns and rows. Incompatible inner dimensions raise <code>_ErrDimMismatch</code>.</p>
 <h3 id="transpose-aᵀ--02412a-dispatched-from-the-ᵀ-token-0x0e-confirmed"><a class="header" href="#transpose-aᵀ--02412a-dispatched-from-the-ᵀ-token-0x0e-confirmed">Transpose <code>[A]ᵀ</code> — <code>02:412A</code>, dispatched from the <code>ᵀ</code> token <code>0x0E</code> [confirmed]</a></h3>
 <p>The transpose operator <code>ᵀ</code> is the postfix token <code>tTrnspos</code> = <code>0x0E</code>. The page-02 command
 dispatcher handles it at <code>02:60E9</code> (<code>CP 0x0E</code>). It requires one matrix operand by testing
@@ -14186,50 +14162,40 @@ separate driver and do not call <code>42A6</code> (see below):</p>
 unverified) first type-checks the operand is a matrix (<code>chk_op_is_matrix</code> (<code>02:69B7</code>):
 <code>type==2 else E_DataType 0x89</code>), then <code>LD A,0x40</code><br><code>CALL 0x42A6</code>.</p>
 <h3 id="the-engine-42a6-confirmed"><a class="header" href="#the-engine-42a6-confirmed">The engine (<code>42A6</code>) [confirmed]</a></h3>
-<p>The following phases are pinned by their instructions. They do not yet
-establish a complete named factorization recurrence or an augmented-identity
-implementation:</p>
-<ul>
-<li><code>02:42A7</code>–<code>02:42BC</code> requires a square matrix and handles the <code>1×1</code>
-case directly; inverse mode calls <code>_FPRecip</code> for that scalar. A zero
-scalar therefore reaches the reciprocal’s DIVIDE BY 0 error, not the
-later failed-pivot SINGULAR MAT branch.</li>
-<li><code>02:42C4</code> calls the maximum-magnitude helper at <code>02:461C</code>.
-Inverse mode initializes the permutation vector at <code>02:42D8</code>–<code>02:42E3</code>.</li>
-<li>The work loop forms dot products through <code>02:426D</code> and subtracts them
-from a selected matrix element through <code>02:4473</code> (calls at <code>02:4319</code>
-and <code>02:431C</code>). A separate branch divides a work value by a diagonal
-element at <code>02:4348</code> and writes it back.</li>
-<li>The pivot scan at <code>02:41D0</code> compares magnitudes and swaps rows through
-<code>02:43B9</code>/<code>02:414E</code>. It tracks swap parity in the saved mode byte;
-inverse mode also updates the permutation vector.</li>
-<li>The failed-pivot path at <code>02:43A1</code> tests mode bit 6. Inverse mode raises
-<code>_ErrSingularMat</code>; determinant mode discards work and returns zero.</li>
-<li>Determinant mode reaches the diagonal-product tail at <code>02:43DD</code>.
-Inverse mode sets phase bit 5 and re-enters the work loop at <code>02:440A</code>,
-then performs the arithmetic passes at <code>02:4410</code>–<code>02:446F</code> and the
-permutation undo at <code>02:4470</code>.
-Key sub-routines (all <code>page_02</code>; names are the live Ghidra DB labels): [confirmed]</li>
-<li><code>461C</code> <code>mat_max_abs</code> — compute the matrix’s max-abs element (numeric scale for the
-near-zero pivot test).</li>
-<li><code>41C1</code> <code>abs_cmp_op1op2</code> — <code>|OP1|</code> vs <code>|pivot|</code> compare (<code>1A0F</code>/<code>1987</code> abs+compare);
-<code>41D0</code> — scan a column for the largest-magnitude pivot (partial pivoting), calling
-<code>43B9</code> to swap rows as it goes.</li>
-<li><code>43B9</code> / <code>414E</code> <code>mrow_swap_loop</code> / <code>_AdrMRow</code> — physical row swap / row scale
-(whole-row moves; <code>414E</code> loads the column-count stride and swaps two complete rows via <code>_AdrMRow</code>×2 +
-<code>1DDA</code>).</li>
-<li><code>4259</code> — swap two entries in the permutation vector at <code>84D5</code>.</li>
-<li><code>4473</code> <code>ele_sub_ref</code> — subtract the current accumulated value from a selected matrix element:
-<code>RST8</code><br><code>CALL 403C</code><br><code>JP 2297</code> = load + <code>_FPSub</code>.</li>
-<li><code>426D</code> <code>col_dot_accum</code> / <code>426F</code> <code>col_dot_accum_from</code> — column dot-product / back-
-substitution accumulate (<code>_FPMult</code> + <code>RST6</code>).</li>
-<li>Work-value division uses <code>_FPDiv</code>; sign/inverse paths use <code>_InvOP1S</code>.</li>
-</ul>
-<p><code>det(</code> therefore = forward elimination with partial pivoting, return the signed product
-of the pivots (each row swap flips the sign); a zero pivot ⇒ <code>det = 0</code> (no error).
-The inverse path has additional arithmetic and permutation passes; a failed
-pivot test raises <code>ERR:SINGULAR MAT</code>. Calling it full Gauss-Jordan or a
-particular LU variant requires a complete recurrence decode. [hypothesis]</p>
+<p><code>42A7</code>–<code>42BC</code> requires a square matrix. For a <code>1×1</code> inverse it calls
+<code>_FPRecip</code> directly: a zero scalar gives DIVIDE BY 0, not SINGULAR MAT.
+For larger matrices the engine factors $PA=LU$ in <strong>Crout form</strong>. $L$ holds
+the diagonal pivots and $U$ has an implicit unit diagonal. The engine never
+needs a second matrix containing the identity.</p>
+<p><strong>Pivot threshold.</strong> <code>461C</code>–<code>464A</code> adds absolute values across each row and
+keeps the largest <strong>row sum</strong>, not the largest element. For an $n$-row square
+matrix, <code>475E</code>–<code>4771</code> multiplies that norm by $n$ and then by <code>3e-13</code>.
+<code>41C1</code> compares the pivot magnitude against this threshold. In TilEm,
+<code>[[1,2][3,4]]</code> gives <code>7</code> and <code>4.2e-12</code>. For a diagonal matrix with entries
+<code>1</code> and <code>5e-13</code>, <code>43A1</code> rejects the second pivot. At <code>6e-13</code> (equality) and
+<code>7e-13</code> it succeeds. A failed pivot returns zero for <code>det(</code> and raises
+<code>_ErrSingularMat</code> for inverse.</p>
+<p><strong>Factorization.</strong> For each pivot $p$, the engine forms the current column
+below and including the diagonal. <code>426D</code> sums products in increasing index
+order and <code>4473</code> subtracts the sum from the original entry:</p>
+<p>$$L_{ip}=A_{ip}-\sum_{k&lt;p} L_{ik} U_{kp}.$$</p>
+<p>Here $A$ includes row exchanges already made. <code>41D0</code> scans the new column
+and swaps rows through <code>43B9</code>/<code>414E</code> <strong>each time</strong> it finds a strictly larger
+magnitude. <code>4259</code> swaps the corresponding permutation entries in inverse
+mode. For columns $j&gt;p$, <code>4348</code> divides the corrected row entry by the pivot:</p>
+<p>$$U_{pj}=\left(A_{pj}-\sum_{k&lt;p} L_{pk} U_{kj}\right)/L_{pp}.$$</p>
+<p><strong>Inverse.</strong> <code>43FF</code> sets bit 5 and returns to the work loop. <code>4307</code> seeds
+the diagonal with one. <code>4311</code> forms the negative dot product below it, and
+<code>4348</code> divides by the diagonal. This overwrites $L$ with $L^{-1}$ one
+column at a time. <code>4425</code>–<code>442E</code> then computes $U^{-1}$ from the bottom row
+up, right to left. Finally <code>4445</code>–<code>445B</code> forms $U^{-1}L^{-1}$ in place,
+skipping the unchanged last row. <code>4470</code> jumps to <code>420F</code> to permute columns,
+giving $A^{-1}=U^{-1}L^{-1}P$.</p>
+<p>The <a href="https://github.com/siraben/ti84p-re/blob/main/tools/tests/rom/test_linear.py">live comparisons</a>
+check all 102 writes at <code>405A</code> for four matrices of orders 2–4. Multiplying
+each result by an identity matrix exposes all 38 final entries <strong>after</strong>
+permutation. For <code>[[2,1,1][4,5,3][8,2,6]]</code>, the first column alone triggers
+two swaps (<code>2 → 4 → 8</code>), and the first inverse row is <code>1.5,−.25,−.125</code>.</p>
 <h4 id="determinant-sign-and-pivot-product-bytes-0243d8024470-confirmed"><a class="header" href="#determinant-sign-and-pivot-product-bytes-0243d8024470-confirmed">Determinant sign and pivot-product bytes (<code>02:43D8</code>–<code>02:4470</code>) [confirmed]</a></h4>
 <p>The determinant sign comes from bit 0 of the saved mode byte. The pivot scan
 toggles that bit with <code>XOR 01h</code> at <code>02:4201</code> when it swaps rows.
@@ -14249,11 +14215,8 @@ product of the diagonal pivots in the tail below:</p>
   AND 1
   JP NZ,24bd    ;  *** DET SIGN ***  low bit of the
               ; saved row-swap parity → conditional _InvOP1S (negate)
-43FF (inverse branch): re-walk for the augmented-identity columns,
-  4410..446F: per-column back-substitution (4428/445B = _FPMult-accumulate,
-              442B/24bd = _InvOP1S sign flips), then JP 0x420F to undo the
-              column permutation (4259-pairs) so the inverse comes out in the
-              original row/col order.
+43FF (inverse branch): invert both triangular factors, multiply, permute columns.
+
 </code></pre>
 <p><code>02:43F9</code> tests the saved parity bit and <code>02:43FB</code> conditionally negates
 the determinant through <code>_InvOP1S</code> (<code>00:24BD</code>). The diagonal-product loop
@@ -14340,7 +14303,7 @@ and the routine and condition that triggers it.</p>
 <tr><td><code>02:40BA</code></td><td>matrix-multiply body</td><td>O(n³) triple loop, decoded from <code>rom.bin</code> (not a defined function in the disassembly); called from <code>02:5FFF</code>/<code>4605</code>/<code>5B39</code>. <code>0x40BA</code> in ti83plus.inc is the unrelated <code>_SinCosRad</code> bcall ID. [confirmed]</td></tr>
 <tr><td><code>02:4108</code></td><td><code>identity_build</code></td><td><code>identity(n)</code>: diagonal-1 fill (token 0xB4) [confirmed]</td></tr>
 <tr><td><code>02:412A</code></td><td><code>mat_transpose</code></td><td>transpose <code>[A]ᵀ</code> body (token <code>0x0E</code>, dispatched <code>60E9</code>/called <code>60FE</code>): per-cell copy <code>dst(c,r)=src(r,c)</code> via the swapped dest header [confirmed]</td></tr>
-<tr><td><code>02:414E</code></td><td><code>mrow_swap_loop</code></td><td>row swap/scale (elimination) [confirmed]</td></tr>
+<tr><td><code>02:414E</code></td><td><code>mrow_swap_loop</code></td><td>whole-row exchange [confirmed]</td></tr>
 <tr><td><code>02:4178</code></td><td><code>mat_fill_type1</code></td><td>live DB name; single-counter per-cell fill/apply loop in the <code>414A</code>–<code>4178</code> block — not transpose [confirmed]</td></tr>
 <tr><td><code>02:4539</code></td><td><code>mele_copy9_d3</code></td><td>bulk row-major float-payload copy (skip 2 dim bytes, <code>LDIR</code>); used when preparing matrix work storage [confirmed]</td></tr>
 <tr><td><code>02:5264</code></td><td><code>cplx_swap_dispatch</code></td><td>live DB name; complex OP-pair arrange/swap (<code>5344</code>/<code>52D3</code>) reached only from the <code>0xBD</code> branch (<code>62D0</code>) — not the <code>0xB5</code>/<code>dim(</code> matrix-create branch [confirmed]</td></tr>
@@ -14350,7 +14313,7 @@ and the routine and condition that triggers it.</p>
 <tr><td><code>02:426D</code>/<code>426F</code></td><td><code>col_dot_accum</code>/<code>col_dot_accum_from</code></td><td>column dot-product / back-substitution accumulate [confirmed]</td></tr>
 <tr><td><code>02:42A6</code></td><td><code>matrix_gauss_engine</code></td><td>inverse(flag 0)/det(flag 0x40) pivoted matrix engine; square-only (<code>H==L</code> guard) [confirmed]</td></tr>
 <tr><td><code>02:4473</code></td><td><code>ele_sub_ref</code></td><td><code>[M] − factor*pivot</code> element step (<code>_FPSub</code>) [confirmed]</td></tr>
-<tr><td><code>02:461C</code></td><td><code>mat_max_abs</code></td><td>maximum absolute element (pivot tolerance) [confirmed]</td></tr>
+<tr><td><code>02:461C</code></td><td><code>mat_max_abs_row_sum</code></td><td>largest absolute row sum (pivot tolerance) [confirmed]</td></tr>
 <tr><td><code>02:47C5</code></td><td><code>_AdrLEle</code></td><td>list element address: <code>data+2+(i-1)*9</code> [confirmed]</td></tr>
 <tr><td><code>02:47EA</code></td><td><code>_GetLToOP1</code></td><td>list[i] → OP1 (complex-aware) [confirmed]</td></tr>
 <tr><td><code>02:47FB</code></td><td><code>rcl_list_elem_to_op1</code></td><td>recall list elem to OP1 [confirmed]</td></tr>
@@ -25724,8 +25687,9 @@ to <code>_FindAlphaUp</code> and <code>_FindAlphaDn</code>. Test arbitrary VAT s
 identify the two extra bytes in the page-<code>07</code> OP scratch registers.
 See <a href="#from-live-editor-state-to-settled-drawing">MathPrint editor</a>.</p>
 <h3 id="matrix-and-list-paths"><a class="header" href="#matrix-and-list-paths">Matrix and list paths</a></h3>
-<p>Trace multiplication and inversion from parser entry to result. Check error
-and archive behavior by command. For <code>seq(</code>, isolate numeric evaluation from
+<p>Test pivot thresholds under extreme scaling and compare weighted and
+transformed regressions with the unweighted fits. Check matrix error and
+archive behavior by command. For <code>seq(</code>, isolate numeric evaluation from
 editor and parse-ahead visits. See <a href="#matrices-and-lists">Matrices and lists</a>.</p>
 <h3 id="parser-and-archive-residuals"><a class="header" href="#parser-and-archive-residuals">Parser and archive residuals</a></h3>
 <p>Can a RAM assembly program call interactive BASIC commands or archived
