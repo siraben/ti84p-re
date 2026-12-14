@@ -38,7 +38,7 @@
             const path_to_root = "";
             const default_light_theme = "navy";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-b63be77c.js";
+            window.path_to_searchindex_js = "searchindex-aa86a983.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-dfcf5070.js"></script>
@@ -181,149 +181,56 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="open-questions-and-roadmap"><a class="header" href="#open-questions-and-roadmap">Open questions and roadmap</a></h1>
-<p>The major ROM and hardware subsystems are mapped well enough to support focused
-follow-up work. This page records the audit boundary and the evidence needed to
-resolve the remaining behavior. Detailed reconstructions and emulator
-comparisons remain on the subsystem pages linked below.</p>
+<p>The first two sections cover questions you can investigate with the ROM and an
+emulator. The <a href="#physical-hardware-work">hardware questions</a> need measurements
+from identified calculators. Each link leads to the evidence for that subsystem.</p>
 <h2 id="static-analysis-work"><a class="header" href="#static-analysis-work">Static-analysis work</a></h2>
-<h3 id="symbol-types"><a class="header" href="#symbol-types">Symbol types</a></h3>
-<p>The Ghidra model assigns <code>TIKeyCode</code> to <code>kbdKey</code>, <code>kbdGetKy</code>, <code>keyExtend</code>, and
-<code>cxCurApp</code>. It assigns <code>TIError</code> to <code>errNo</code> and
-<code>TIVarType</code> to <code>curType</code> and <code>varType</code>. A reviewed manifest also applies enum
-equates to 57 instruction operands: 16 object-type constructors, 39 named error
-stubs, and two MathPrint key-code comparisons. Each row binds the address,
-operand index, enum member, and instruction bytes. <code>BuildTypes.java</code> rejects a
-row if the instruction or scalar changes. [confirmed]</p>
-<p>No remaining items for this subsystem.</p>
 <h3 id="floating-point-table-semantics"><a class="header" href="#floating-point-table-semantics">Floating-point table semantics</a></h3>
-<p>The <code>_SinCosRad</code> recurrence is mechanically reconstructed. Phase 1 extracts one
-redundant BCD digit per row of <code>02:7201</code> by non-restoring modulo-1 subtraction
-or addition of the row aligned at $10^{-(k+1)}$. Phase 2 builds
-$b_0\cdot\prod_{k=0}^{7}(1+10^{-2(k+1)})^{\lfloor(11-d_k)/2\rfloor}$ from the digits. The
-row values approach $1 - s^2/3$ for the aligned scale $s = 10^{-(k+1)}$, but
-they do not reduce to a clean rotation identity. This suggests tuned or
-truncated constants. [confirmed]</p>
-<p>Remaining: the closed-form interpretation of the phase-1 digit map — which
-function of the reduced argument the digit string represents, and how phase 3
-combines it with the phase-2 product and the residual to assemble the result.
-A second traced input (e.g. <code>sin(0.5)</code>, digits <code>3,9,9,3,8,4,4,2</code>, residual
-$3.81\times10^{-9}$) is available to constrain the fit. See
-<a href="floating-point.html#_sincosrad-sine-and-cosine-in-radians-02733e-confirmed">Floating point</a>.</p>
+<p>What function do the eight rows at <code>02:7201</code> represent? Derive the relation
+between the signed steps, the product from <code>02:7281</code>, and the final sine and
+cosine. Check the residual and both coordinates, not just the display value.
+See <a href="floating-point.html">Floating point</a>.</p>
 <h3 id="numerical-calculus-and-finance"><a class="header" href="#numerical-calculus-and-finance">Numerical calculus and finance</a></h3>
-<p>Single-byte <code>24h</code> (<code>fnInt(</code>) dispatches through bcall <code>4A83h</code> to
-<code>07:6365</code>; <code>25h</code> (<code>nDeriv(</code>) calls <code>02:6AF3</code>. The derivative forms a
-centered difference quotient, with default step <code>1e-3</code> selected at <code>02:6AF6</code>.
-The integration default tolerance is <code>1e-5</code>, set at <code>02:68F8</code>–<code>02:68FD</code>.
-[confirmed]</p>
-<p>Remaining: the integration rule and complete refinement/error paths, the root
-solver’s full recurrence and stopping predicate, and the finance command caller
-graph. Unattributed numeric spans on pages <code>33</code> and <code>3A</code> do not establish
-those algorithm identities. See <a href="sub-solver-numeric.html">Solver and numerical methods</a>.</p>
+<p>Identify the integration rule behind <code>4A83h</code> → <code>07:6365</code>. Which intervals does
+it refine, and when does it report an error? Recover the root solver’s update
+and stopping rules. Trace finance commands from their callers rather than
+assigning unidentified code on pages <code>33</code> and <code>3A</code> by proximity.
+See <a href="sub-solver-numeric.html">Solver and numerical methods</a>.</p>
 <h3 id="graph-raster-details"><a class="header" href="#graph-raster-details">Graph raster details</a></h3>
-<p>Find a natural flag state that routes <code>Circle(</code> through <code>_DrawCirc2</code>, then
-compare its 60 emitted segments with the statically decoded schedule. Separately,
-find and trace a natural caller of <code>_GrphCirc</code>, adding a direct-call interval
-boundary to the current <code>_CircCmd</code> trace reducer. Extend the function-mode
-traces to thick, shade, animate, and dotted styles; <code>Xres&gt;1</code>; multiple selected
-equations; and polar, parametric, and sequence modes. The coordinate rounding,
-two ordinary function witnesses, and the clear-flag page-33 Circle path are
-pinned in <a href="sub-graphing.html#evidence-summary-and-open-items">Graphing</a>.</p>
+<ul>
+<li>Find an OS state that selects <code>_DrawCirc2</code> for <code>Circle(</code>. Compare the 60
+segments with the <a href="sub-graphing.html#evidence-summary-and-open-items">decoded schedule</a>.</li>
+<li>Identify a caller of <code>_GrphCirc</code> and isolate that call in the <code>_CircCmd</code> trace.</li>
+<li>Compare thick, shade, animate and dotted styles. Vary <code>Xres</code>, the number of
+selected equations and the graph mode.</li>
+</ul>
 <h3 id="table-evaluation"><a class="header" href="#table-evaluation">TABLE evaluation</a></h3>
-<p>Driver <code>05:6205</code> loops over seven visible rows. The retained <code>Y1=X²</code>
-observation visits the <code>_ParseInp</code> region once per row and does not visit
-<code>_StoX</code> during the fill. Bcall <code>4741h</code> → <code>35:7C7C</code> is the expression-stack
-helper <code>_CPYO1TOES15</code>; its entry does not identify the evaluator call edge.
-<code>Indpnt=Ask</code> prompts through the editor at <code>05:7303</code>, with an error continuation
-at <code>05:7329</code>, and finalizes the row through the value-cache shift at <code>05:6032</code>.
-<code>Depend=Ask</code> evaluates one requested cell through <code>05:637C</code>, with an error
-continuation at <code>05:644E</code>. Both mode tests honor an override check at <code>05:74BE</code>.
-[confirmed]</p>
-<p>Remaining: the exact evaluator call edge, selected-equation iterator,
-independent-value arithmetic, and complete parser/error paths. Adjacent
-parser comparisons do not establish a <code>TblRng</code> special case. See
-<a href="sub-table-yvars.html">TABLE and Y-variables</a>.</p>
+<p>Trace the seven-row loop at <code>05:6205</code> with nonadjacent equations selected.
+How does it choose an equation, compute X and evaluate the cell? Compare
+parser errors in automatic and Ask modes. Test <code>TblRng</code> directly rather than
+inferring its behavior from nearby comparisons. See <a href="sub-table-yvars.html">TABLE and Y-variables</a>.</p>
 <h3 id="statistics-command-families"><a class="header" href="#statistics-command-families">Statistics command families</a></h3>
-<p>The regression <code>r</code>/<code>r²</code> cluster is byte-pinned: <code>3A:6845</code>–<code>3A:6891</code> forms
-<code>r = num/den</code>, stores it to <code>Corr</code> (<code>_Sto_StatVar</code> id <code>0x12</code>), accumulates a
-column-weighted residual sum over the augmented matrix, and — when the
-denominator is nonzero — stores <code>r²</code> (id <code>0x35</code>, slot <code>0x8C05</code>) or <code>R²</code>
-(id <code>0x36</code>, slot <code>0x8C0E</code>). [confirmed]</p>
-<p>The window <code>3A:4A00</code>–<code>3A:7E60</code> contains statistical code and data. A raw
-operand scan finds about 50 candidate <code>PStat</code>–<code>SStat</code> references there;
-instruction and caller checks are needed to classify each occurrence.
-<code>3A:54D7</code>–<code>3A:54D9</code> stores <code>TStat</code> (id <code>0x24</code>, slot <code>0x8B6C</code>), but its
-complete test-command caller is not established. Separate byte-pinned
-evidence includes the normal-tail arithmetic at <code>3A:54FD</code>–<code>3A:554D</code>,
-the Zelen–Severo coefficient table at
-<code>3A:554F</code>–<code>3A:5584</code>, and the test-editor descriptor tables at
-<code>3A:7D00</code>–<code>3A:7E60</code>. The interactive <code>normalcdf(</code> observation visits
-<code>39:4A02</code>–<code>39:4F5B</code>, but that range belongs to MathPrint layout. Its
-presence in the trace does not locate the numerical evaluator. [confirmed]</p>
-<p>Remaining: the per-test entry addresses (the parser’s execution dispatch into
-the page-<code>3A</code> engine — the page-<code>38</code> table is parse-side only), the
-menu-slot mapping of the <code>3A:7DF4</code> pointer array, and the numerical bodies
-and algorithms for DISTR functions. See <a href="sub-statistics.html#remaining-questions">Statistics</a>.</p>
+<p>Follow execution from the page-<code>38</code> parser into page <code>3A</code>. Identify the
+DISTR algorithms, map the <code>3A:7DF4</code> pointers to test-menu entries and find
+which tests store <code>TStat</code> at <code>3A:54D7</code>. Check candidate <code>PStat</code>–<code>SStat</code>
+references against instruction boundaries and callers. Page <code>39</code> visits
+while entering an expression may only draw it. See <a href="sub-statistics.html#remaining-questions">Statistics</a>.</p>
 <h3 id="mathprint-runtime-paths"><a class="header" href="#mathprint-runtime-paths">MathPrint runtime paths</a></h3>
-<p>The action byte entering <code>eqdisp_layout_main</code> (<code>39:4F9A</code>) is a raw TI key code:
-<code>kLeft</code> opens the backward-walk path (<code>CP 2</code> at <code>39:5048</code>) and <code>kAlphaDown</code>
-opens window advance (<code>CP 8</code> at <code>39:507C</code>), which loops <code>CALL 39:5167</code>. The
-<code>kAlphaUp</code>/<code>kAlphaDown</code> codes come from a translator at <code>39:53A1</code>.
-Bcall <code>4A68h</code> tests the current context while preserving the incoming <code>A</code>;
-the translator compares it against <code>0xFB</code> and uses template ID <code>0x8446</code>
-to select action <code>7</code> or <code>8</code>. Observed in-slot character scrolling bypasses
-<code>eqdisp_layout_main</code>. Nested insertion enters at <code>39:507C</code> but takes the
-branch to <code>39:5112</code>, without selecting window advance. [confirmed]</p>
-<p>Remaining: make get-key return <code>0xFB</code> inside a template editor state — neither
-sequential ALPHA-then-arrow keystrokes nor overlapping press/release chords do.
-Once it does, <code>39:5167</code>, its callees <code>39:5949</code>/<code>39:5B10</code>/<code>39:5B1D</code>, and the
-saved-operand dispatch through <code>39:59E0</code>/<code>39:59F9</code> to <code>_FindAlphaUp</code>/
-<code>_FindAlphaDn</code> become traceable; arbitrary VAT sequences and the two extension
-bytes in the page-<code>07</code> 11-byte OP scratch registers also remain open. See
-<a href="sub-mathprint-editor.html#from-live-editor-state-to-settled-drawing">Equation display</a>.</p>
+<p>Which template-editor state returns <code>0xFB</code> to <code>39:53A1</code>? Neither sequential
+nor overlapping ALPHA and arrow presses did so in TilEm. Trace the window
+advance at <code>39:5167</code> and the saved-operand dispatch at <code>39:59E0</code>/<code>39:59F9</code>
+to <code>_FindAlphaUp</code> and <code>_FindAlphaDn</code>. Test arbitrary VAT sequences and
+identify the two extra bytes in the page-<code>07</code> OP scratch registers.
+See <a href="sub-mathprint-editor.html#from-live-editor-state-to-settled-drawing">MathPrint editor</a>.</p>
 <h3 id="matrix-and-list-paths"><a class="header" href="#matrix-and-list-paths">Matrix and list paths</a></h3>
-<p><code>BB 2D</code> (<code>ref(</code>) and <code>BB 2E</code> (<code>rref(</code>) normalize to selectors <code>0x91</code>
-and <code>0x92</code>. Both enter <code>_ROWECHELON</code> at <code>02:4663</code> through <code>02:6379</code>.
-Carry set skips above-pivot elimination at <code>02:46DC</code>; both modes execute
-the below-pivot loop at <code>02:46EF</code>–<code>02:470D</code>. The carry-set path is <code>ref(</code>,
-not <code>augment(</code>. [confirmed]</p>
-<p>The separate single-byte <code>2Dh</code> branch calls <code>_Factorial = 4B85h</code>;
-<code>4B88h</code> names <code>_YONOFF</code>. Neither identifies a row-reduction evaluator.
-Remaining: complete matrix multiply/inverse paths, command-specific error
-and archive behavior, and bounded traces distinguishing numeric <code>seq(</code>
-evaluation from editor and parse-ahead visits. See <a href="sub-matrix-list.html">Matrices and lists</a>.</p>
+<p>Trace multiplication and inversion from parser entry to result. Check error
+and archive behavior by command. For <code>seq(</code>, isolate numeric evaluation from
+editor and parse-ahead visits. See <a href="sub-matrix-list.html">Matrices and lists</a>.</p>
 <h3 id="parser-and-archive-residuals"><a class="header" href="#parser-and-archive-residuals">Parser and archive residuals</a></h3>
-<p>The <code>Asm(</code>/<code>AsmPrgm</code> setup before the <code>ram:9D95</code> payload handoff is
-byte-pinned at <code>07:5762</code>–<code>57D4</code>: <code>_ChkFindSym</code>, size checks against <code>0x2000</code>,
-<code>_InsertMem</code> growth of <code>userMem</code>, <code>LDIR</code> payload copy, CPU-speed port-<code>0x20</code> state
-save, cleanup handler <code>0x5800</code>, and the <code>07:57FD</code> jump to <code>0x9D95</code>. The entry
-gate accepts compiled <code>BB 6D</code> at <code>07:5772</code>. The nonmatching branch at
-<code>07:5774</code> selects the text path at <code>07:57D4</code>; its helper checks <code>BB 6C</code>
-at <code>07:5849</code>/<code>07:5850</code> and decodes hexadecimal source through
-<code>07:5717</code>–<code>07:5755</code>. Both launch forms are decoded. [confirmed]</p>
-<p>The loop records are resolved. <code>For(</code> owns four 9-byte FPS slots; <code>While</code> and
-<code>Repeat</code> own one. Their OPS records contain the continuation, one-based parser
-offset, and previous <code>cleanTmp</code> depth. Six TilEm cases cover normal loops,
-nesting, <code>Return</code>, <code>Stop</code>, and error cleanup. [confirmed]</p>
-<p>The <code>Input</code>/<code>Prompt</code> entry editor is also resolved at the requested boundary.
-The page-06 editor maintains left and right token spans around a movable gap,
-then hands accepted text to <code>38:5978</code> → <code>38:5B2B</code>. Four TilEm cases cover an
-empty retry, wrapped edit/cursor redraw, <strong>[ON]</strong> cleanup, <code>Prompt</code>, and the
-separate <code>Menu(</code> route. [confirmed]</p>
-<p>A RAM assembly program can bcall <code>_ParseInp</code> (<code>4A9Bh</code>) with a BASIC program
-name in OP1. In a matched TilEm comparison on the retail OS 2.55MP image,
-the named target displayed <code>CALLED</code> and its wrapper resumed at <code>AFTER</code>.
-Changing only the operand to <code>_ParseInpLastEnt</code> (<code>4B07h</code>) selected the
-last-entry program and produced <code>ERR:INVALID</code>. [confirmed] Interactive
-commands, archived targets, and direct-call error unwinding remain untested.
-See <a href="sub-tibasic-examples.html#asm-to-basic">ASM to BASIC</a>.</p>
-<p>The group receive path is resolved. Receiving a <code>.8xg</code> stores each member as an
-individual variable through the standard link variable-receive loop; no
-<code>0x17</code> object or page-<code>07</code> guard is involved. A mixed group confirms that the
-receiver honors the archive attribute per member. <code>HELLO</code> lands on Flash page
-<code>08</code>, while <code>FACTOR</code> remains in RAM. Invoking the archived program takes the
-page-byte guard to <code>ERR:ARCHIVED</code>. See
-<a href="sub-vat-archive.html#resolved-behavior-and-open-items">Variables, archive and unarchive</a>.
-[confirmed]</p>
+<p>Can a RAM assembly program call interactive BASIC commands or archived
+programs through <code>_ParseInp</code>? Trace how the OS unwinds a direct call on error.
+Use the <a href="sub-tibasic-examples.html#asm-to-basic">matched <code>_ParseInp</code> and <code>_ParseInpLastEnt</code> runs</a>
+as controls.</p>
 <h2 id="resident-runtime-experiments"><a class="header" href="#resident-runtime-experiments">Resident-runtime experiments</a></h2>
 <p>The compiled <code>Asm(</code> launcher, its <code>0x2000</code> internal-size cap, pointer repair,
 archived lookup, scratch-buffer observations, and normal bank-A bcall restore
@@ -453,10 +360,6 @@ clear-on-zero sequence and which timer configurations wake <code>HALT</code>.</l
 <p>See <a href="clock-timers-power.html">Clock, timers, and power</a>,
 <a href="keypad-on-hardware.html#resolved-findings-and-open-hardware-tests">Keypad and ON-key hardware</a>,
 and <a href="interrupts.html#emulator-comparison">Interrupts</a>.</p>
-<h2 id="closed-audit-boundary"><a class="header" href="#closed-audit-boundary">Closed audit boundary</a></h2>
-<p>The ROM-wide I/O census is complete. It classifies all 35 aligned
-non-descriptor immediate candidates and all 37 register/block-I/O opcode pairs;
-no unresolved immediate or computed-<code>C</code> candidate remains. [confirmed]</p>
 <h2 id="reproduction-paths"><a class="header" href="#reproduction-paths">Reproduction paths</a></h2>
 <p>Static work can extend the headless pipeline in <code>tools/</code> and rebuild with
 <code>tools/build.sh</code>. Regions the decompiler leaves unanalyzed should be reduced

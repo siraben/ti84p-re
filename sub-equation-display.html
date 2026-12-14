@@ -38,7 +38,7 @@
             const path_to_root = "";
             const default_light_theme = "navy";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-b63be77c.js";
+            window.path_to_searchindex_js = "searchindex-aa86a983.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-dfcf5070.js"></script>
@@ -1110,10 +1110,10 @@ natural <code>34:6B94</code> taken witness. [confirmed]</p>
 The <strong>LEFT</strong> trace is 34,465,218 bytes smaller, so the lexicographic minimum
 retains it and omits the <strong>RIGHT</strong> trace. This substitution changes retained
 bytes without changing the covered-outcome count. [confirmed]</p>
-<p>The mixed radical/fraction trace supplies the first natural <code>34:75B0</code>
-fallthrough with <code>A=27h</code>, the radical marker outside the special fraction,
-nth-root, and power set. It exercises the last two previously unseen metric
-instructions and raises metric/geometry instruction coverage to 100%. The
+<p>In the mixed radical/fraction trace, <code>34:75B0</code> falls through because
+<code>A=27h</code> marks a radical, not a fraction, nth root or power. This path covers
+two metric instructions no other case reaches. Together the traces cover
+all metric and geometry instructions. The
 component has 77 exercised outcomes, two outcomes proven infeasible under the
 calculator ABI, and one proven infeasible under the valid <strong>Y=</strong> editor-entry
 invariant. All 80 outcomes are classified. [confirmed]</p>
