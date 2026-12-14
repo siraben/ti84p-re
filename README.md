@@ -104,7 +104,7 @@ PYTHONPATH=tools python3 -m ti84re.wiki.check_rendering docs result \
 The full Python suite also needs `tools/rom.bin`, `z80dasm`, and the retail
 artifacts under `tools/roms/`.
 
-## Current state
+## Analysis coverage
 
 | Metric | Value |
 |--------|-------|
@@ -114,7 +114,7 @@ artifacts under `tools/roms/`.
 | parser handlers | 84 (page 0x38 dispatch table) |
 | Database coverage | versioned counts and unresolved locations in `tools/data/database-health.json` |
 | Flash pages loaded | 64 (1 MiB) |
-| Docs | 55 rendered content pages |
+| Wiki | [Contents](docs/SUMMARY.md) and [open questions](docs/open-questions.md) |
 
 The checked [database-health report](tools/data/database-health.json) records
 coverage and concrete cleanup locations for the current BootFree-derived
@@ -122,9 +122,16 @@ database. Regenerate it with the read-only command on the
 [provenance page](docs/provenance.md); its ROM hash prevents those results from
 being confused with the canonical retail database.
 
-## Architecture in one paragraph
+## Architecture
 
-A Z80 with a 64 KiB address space maps Flash page `00` at `0x0000` and swaps other 16 KiB Flash pages into `0x4000` on demand. Page `00` contains the RST vectors, bcall dispatcher, floating-point core, VAT, and memory services. Bcalls reach other pages through `rst 28h` plus a 2-byte ID resolved through the jump table on page `3B`. The OS is a single-tasking context machine: its main loop runs the active context's handlers and changes contexts in response to keys. Arithmetic uses a 9-byte BCD floating-point engine, named objects live in the VAT, and the parser on page `38` executes TI-BASIC stored as one- or two-byte tokens.
+The Z80 sees 64 KiB at a time. Flash page `00` stays at `0x0000`; the OS can
+map other 16 KiB pages at `0x4000`. Page `00` holds the RST vectors, bcall
+dispatcher, floating-point core and memory services. A bcall uses `rst 28h`
+and a two-byte ID. The dispatcher looks up the target on page `3B`.
+
+The main loop sends keys to the active context. On page `38`, the TI-BASIC
+parser reads one- and two-byte tokens. The OS uses nine-byte BCD numbers and
+tracks named objects in the Variable Allocation Table (VAT).
 
 ## Suggested starting points
 
@@ -162,7 +169,14 @@ Reference pages include the [glossary](docs/glossary.md), [conventions and evide
 
 ## Contributing
 
-The repository [writing standard](.codex/skills/ti84-re-writing/SKILL.md) defines prose structure, sentence-case headings, address notation, confidence flags, function naming, and mdBook mechanics. [Conventions and evidence](docs/conventions.md) explains the reader-facing notation. Check static claims against the generated Ghidra database and raw `tools/rom.bin` bytes; cross-page trampolines can leave otherwise valid routines undefined during automatic analysis. For dynamic evidence, run the ROM under headless TilEm and map coverage differences back to the `page_NN:addr` model with [the tracing guide](tools/notes/dynamic-tracing.md). Run `nix build` before committing to validate math, diagrams, assets, and local links.
+Follow the [writing standard](.codex/skills/ti84-re-writing/SKILL.md) and
+[notation guide](docs/conventions.md).
+
+1. Check static claims against both `tools/rom.bin` and the generated Ghidra
+   database. Automatic analysis can miss routines behind cross-page jumps.
+2. For execution claims, use the [TilEm tracing guide](tools/notes/dynamic-tracing.md)
+   to map each observation to a page and address.
+3. Run `nix build` to check math, diagrams, assets and local links.
 
 ## Legal
 

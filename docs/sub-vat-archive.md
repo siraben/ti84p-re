@@ -860,7 +860,7 @@ remain untested. [hypothesis]
 
 ### Wabbitemu restart at six journal boundaries
 
-A Linux headless adapter now runs the pinned Wabbitemu commit `48c2dc0` without
+The headless Linux adapter runs Wabbitemu commit `48c2dc0` without
 its Windows interface. The acquisition procedure verifies the codeload archive
 hash; the builder then verifies a path-and-content hash over all 334 extracted
 source files and the individual translation units. Its only compatibility

@@ -1,8 +1,7 @@
 # Evidence audit coverage
 
-This audit covers the 55 wiki content pages, their shared address catalogs,
-and the supporting tools implicated by the reviewed claims. The base revision
-is `b887b8f8`. Raw checks use the canonical retail OS 2.55MP image with SHA-256
+This inventory describes the 55 wiki pages, address catalogs and tools
+reviewed at base revision `b887b8f8`. The ROM checks used OS 2.55MP, SHA-256
 `7d9a7d96d89fc552ebee6afdbdd011fdc6047be9c16d308245dff07eb1f7bd6d`.
 
 The tables record review scope and evidence sources. A reviewed page is not a
@@ -140,11 +139,10 @@ nix build --no-link
 git diff --check
 ```
 
-The full Python suite requires the original pinned base-ROM and AppVar
-containers under `tools/roms/`. They are absent in this audit environment, so
-`tests.rom.test_rom_assembly.RomAssemblyTests.setUpClass` cannot run. The
-assembled canonical ROM is available and hash-verified. Optional tests that
-require absent raw traces also cannot supply fresh replay evidence.
+The audit verified the assembled ROM hash. It did not rerun
+`tests.rom.test_rom_assembly.RomAssemblyTests` or replay missing raw traces.
+To test assembly, supply the pinned base ROM and AppVar containers under
+`tools/roms/`. The assembled image alone is not enough.
 
 Remaining research includes physical timing and reset behavior, full DISTR and
 finance caller graphs, the integration rule, TABLE evaluation details, loop

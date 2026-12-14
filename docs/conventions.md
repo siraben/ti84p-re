@@ -44,9 +44,12 @@ The rebuilt Ghidra project keeps each kind of name in a separate checked registr
 
 `tools/symbols/ty_regions.txt` applies the C layouts built by `BuildTypes.java`. The prose can therefore use expressions such as `table_value_cache.band[1].value[row]` once it introduces the typed base and its concrete address. A physical boundary, trace target, or byte-level proof still keeps its concrete address. [confirmed]
 
-`tools/symbols/ty_enum_operands.txt` applies enum-member equates only at reviewed scalar
-operands. Each row includes the instruction bytes, so a changed opcode or
-constant stops the database build instead of attaching a stale enum name.
+Ghidra assigns `TIKeyCode` to `kbdKey`, `kbdGetKy`, `keyExtend` and `cxCurApp`,
+`TIError` to `errNo`, and `TIVarType` to `curType` and `varType`.
+`tools/symbols/ty_enum_operands.txt` also names 57 scalar operands: 16 object
+constructors, 39 error stubs and two MathPrint key comparisons. Each row
+includes the instruction bytes. A changed opcode or constant stops the build
+rather than attaching a stale enum name.
 [confirmed]
 
 ## Math notation

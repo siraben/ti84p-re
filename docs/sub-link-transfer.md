@@ -780,6 +780,9 @@ state machine. RAM block: `ioFlag 8670 … bakHeader 868B`, staging
 0x5A ERR/NAK · 0x68 RTS · 0x92 EOT · 0xA2/0xB7 request. **Machine IDs:** 0x82/0x73 calc(84+/73),
 0x95 computer (TI-Connect), 0x03 TI-83, plus the 0x02/0x12/0x23/0x74/0x83/0x13/0x08 set accepted.
 
+After reading port `0x4D`, `link_xfer_op` calls `ram:2E0B`. This
+`cross_page_jump` thunk enters the [USB handler](sub-usb-asic.md) at `35:4280`.
+
 ## Open items
 
 - Determine why the legacy backup normalizer chooses system-flags word
@@ -788,5 +791,3 @@ state machine. RAM block: `ioFlag 8670 … bakHeader 868B`, staging
   that the word clears degree-mode, keyboard, editor, answer-scroll, and
   monitor state while setting `donePrgm`; the remaining gap is why active
   unnamed bits 0 and 1 and unreferenced bit 6 of `0x89F0` are set.
-- The prior USB target gap is now mapped in [sub-usb-asic.md](sub-usb-asic.md): `link_xfer_op` calls
-  `ram:2E0B`, a `cross_page_jump` thunk to `35:4280`, after sampling port `0x4D`.

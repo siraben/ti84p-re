@@ -1,179 +1,70 @@
 # Open questions and roadmap
 
-The major ROM and hardware subsystems are mapped well enough to support focused
-follow-up work. This page records the audit boundary and the evidence needed to
-resolve the remaining behavior. Detailed reconstructions and emulator
-comparisons remain on the subsystem pages linked below.
+The first two sections cover questions you can investigate with the ROM and an
+emulator. The [hardware questions](#physical-hardware-work) need measurements
+from identified calculators. Each link leads to the evidence for that subsystem.
 
 ## Static-analysis work
 
-### Symbol types
-
-The Ghidra model assigns `TIKeyCode` to `kbdKey`, `kbdGetKy`, `keyExtend`, and
-`cxCurApp`. It assigns `TIError` to `errNo` and
-`TIVarType` to `curType` and `varType`. A reviewed manifest also applies enum
-equates to 57 instruction operands: 16 object-type constructors, 39 named error
-stubs, and two MathPrint key-code comparisons. Each row binds the address,
-operand index, enum member, and instruction bytes. `BuildTypes.java` rejects a
-row if the instruction or scalar changes. [confirmed]
-
-No remaining items for this subsystem.
-
 ### Floating-point table semantics
 
-The `_SinCosRad` recurrence is mechanically reconstructed. Phase 1 extracts one
-redundant BCD digit per row of `02:7201` by non-restoring modulo-1 subtraction
-or addition of the row aligned at $10^{-(k+1)}$. Phase 2 builds
-$b_0\cdot\prod_{k=0}^{7}(1+10^{-2(k+1)})^{\lfloor(11-d_k)/2\rfloor}$ from the digits. The
-row values approach $1 - s^2/3$ for the aligned scale $s = 10^{-(k+1)}$, but
-they do not reduce to a clean rotation identity. This suggests tuned or
-truncated constants. [confirmed]
-
-Remaining: the closed-form interpretation of the phase-1 digit map — which
-function of the reduced argument the digit string represents, and how phase 3
-combines it with the phase-2 product and the residual to assemble the result.
-A second traced input (e.g. `sin(0.5)`, digits `3,9,9,3,8,4,4,2`, residual
-$3.81\times10^{-9}$) is available to constrain the fit. See
-[Floating point](floating-point.md#_sincosrad-sine-and-cosine-in-radians-02733e-confirmed).
+What function do the eight rows at `02:7201` represent? Derive the relation
+between the signed steps, the product from `02:7281`, and the final sine and
+cosine. Check the residual and both coordinates, not just the display value.
+See [Floating point](floating-point.md).
 
 ### Numerical calculus and finance
 
-Single-byte `24h` (`fnInt(`) dispatches through bcall `4A83h` to
-`07:6365`; `25h` (`nDeriv(`) calls `02:6AF3`. The derivative forms a
-centered difference quotient, with default step `1e-3` selected at `02:6AF6`.
-The integration default tolerance is `1e-5`, set at `02:68F8`–`02:68FD`.
-[confirmed]
-
-Remaining: the integration rule and complete refinement/error paths, the root
-solver's full recurrence and stopping predicate, and the finance command caller
-graph. Unattributed numeric spans on pages `33` and `3A` do not establish
-those algorithm identities. See [Solver and numerical methods](sub-solver-numeric.md).
+Identify the integration rule behind `4A83h` → `07:6365`. Which intervals does
+it refine, and when does it report an error? Recover the root solver's update
+and stopping rules. Trace finance commands from their callers rather than
+assigning unidentified code on pages `33` and `3A` by proximity.
+See [Solver and numerical methods](sub-solver-numeric.md).
 
 ### Graph raster details
 
-Find a natural flag state that routes `Circle(` through `_DrawCirc2`, then
-compare its 60 emitted segments with the statically decoded schedule. Separately,
-find and trace a natural caller of `_GrphCirc`, adding a direct-call interval
-boundary to the current `_CircCmd` trace reducer. Extend the function-mode
-traces to thick, shade, animate, and dotted styles; `Xres>1`; multiple selected
-equations; and polar, parametric, and sequence modes. The coordinate rounding,
-two ordinary function witnesses, and the clear-flag page-33 Circle path are
-pinned in [Graphing](sub-graphing.md#evidence-summary-and-open-items).
+- Find an OS state that selects `_DrawCirc2` for `Circle(`. Compare the 60
+  segments with the [decoded schedule](sub-graphing.md#evidence-summary-and-open-items).
+- Identify a caller of `_GrphCirc` and isolate that call in the `_CircCmd` trace.
+- Compare thick, shade, animate and dotted styles. Vary `Xres`, the number of
+  selected equations and the graph mode.
 
 ### TABLE evaluation
 
-Driver `05:6205` loops over seven visible rows. The retained `Y1=X²`
-observation visits the `_ParseInp` region once per row and does not visit
-`_StoX` during the fill. Bcall `4741h` → `35:7C7C` is the expression-stack
-helper `_CPYO1TOES15`; its entry does not identify the evaluator call edge.
-`Indpnt=Ask` prompts through the editor at `05:7303`, with an error continuation
-at `05:7329`, and finalizes the row through the value-cache shift at `05:6032`.
-`Depend=Ask` evaluates one requested cell through `05:637C`, with an error
-continuation at `05:644E`. Both mode tests honor an override check at `05:74BE`.
-[confirmed]
-
-Remaining: the exact evaluator call edge, selected-equation iterator,
-independent-value arithmetic, and complete parser/error paths. Adjacent
-parser comparisons do not establish a `TblRng` special case. See
-[TABLE and Y-variables](sub-table-yvars.md).
+Trace the seven-row loop at `05:6205` with nonadjacent equations selected.
+How does it choose an equation, compute X and evaluate the cell? Compare
+parser errors in automatic and Ask modes. Test `TblRng` directly rather than
+inferring its behavior from nearby comparisons. See [TABLE and Y-variables](sub-table-yvars.md).
 
 ### Statistics command families
 
-The regression `r`/`r²` cluster is byte-pinned: `3A:6845`–`3A:6891` forms
-`r = num/den`, stores it to `Corr` (`_Sto_StatVar` id `0x12`), accumulates a
-column-weighted residual sum over the augmented matrix, and — when the
-denominator is nonzero — stores `r²` (id `0x35`, slot `0x8C05`) or `R²`
-(id `0x36`, slot `0x8C0E`). [confirmed]
-
-The window `3A:4A00`–`3A:7E60` contains statistical code and data. A raw
-operand scan finds about 50 candidate `PStat`–`SStat` references there;
-instruction and caller checks are needed to classify each occurrence.
-`3A:54D7`–`3A:54D9` stores `TStat` (id `0x24`, slot `0x8B6C`), but its
-complete test-command caller is not established. Separate byte-pinned
-evidence includes the normal-tail arithmetic at `3A:54FD`–`3A:554D`,
-the Zelen–Severo coefficient table at
-`3A:554F`–`3A:5584`, and the test-editor descriptor tables at
-`3A:7D00`–`3A:7E60`. The interactive `normalcdf(` observation visits
-`39:4A02`–`39:4F5B`, but that range belongs to MathPrint layout. Its
-presence in the trace does not locate the numerical evaluator. [confirmed]
-
-Remaining: the per-test entry addresses (the parser's execution dispatch into
-the page-`3A` engine — the page-`38` table is parse-side only), the
-menu-slot mapping of the `3A:7DF4` pointer array, and the numerical bodies
-and algorithms for DISTR functions. See [Statistics](sub-statistics.md#remaining-questions).
+Follow execution from the page-`38` parser into page `3A`. Identify the
+DISTR algorithms, map the `3A:7DF4` pointers to test-menu entries and find
+which tests store `TStat` at `3A:54D7`. Check candidate `PStat`–`SStat`
+references against instruction boundaries and callers. Page `39` visits
+while entering an expression may only draw it. See [Statistics](sub-statistics.md#remaining-questions).
 
 ### MathPrint runtime paths
 
-The action byte entering `eqdisp_layout_main` (`39:4F9A`) is a raw TI key code:
-`kLeft` opens the backward-walk path (`CP 2` at `39:5048`) and `kAlphaDown`
-opens window advance (`CP 8` at `39:507C`), which loops `CALL 39:5167`. The
-`kAlphaUp`/`kAlphaDown` codes come from a translator at `39:53A1`.
-Bcall `4A68h` tests the current context while preserving the incoming `A`;
-the translator compares it against `0xFB` and uses template ID `0x8446`
-to select action `7` or `8`. Observed in-slot character scrolling bypasses
-`eqdisp_layout_main`. Nested insertion enters at `39:507C` but takes the
-branch to `39:5112`, without selecting window advance. [confirmed]
-
-Remaining: make get-key return `0xFB` inside a template editor state — neither
-sequential ALPHA-then-arrow keystrokes nor overlapping press/release chords do.
-Once it does, `39:5167`, its callees `39:5949`/`39:5B10`/`39:5B1D`, and the
-saved-operand dispatch through `39:59E0`/`39:59F9` to `_FindAlphaUp`/
-`_FindAlphaDn` become traceable; arbitrary VAT sequences and the two extension
-bytes in the page-`07` 11-byte OP scratch registers also remain open. See
-[Equation display](sub-mathprint-editor.md#from-live-editor-state-to-settled-drawing).
+Which template-editor state returns `0xFB` to `39:53A1`? Neither sequential
+nor overlapping ALPHA and arrow presses did so in TilEm. Trace the window
+advance at `39:5167` and the saved-operand dispatch at `39:59E0`/`39:59F9`
+to `_FindAlphaUp` and `_FindAlphaDn`. Test arbitrary VAT sequences and
+identify the two extra bytes in the page-`07` OP scratch registers.
+See [MathPrint editor](sub-mathprint-editor.md#from-live-editor-state-to-settled-drawing).
 
 ### Matrix and list paths
 
-`BB 2D` (`ref(`) and `BB 2E` (`rref(`) normalize to selectors `0x91`
-and `0x92`. Both enter `_ROWECHELON` at `02:4663` through `02:6379`.
-Carry set skips above-pivot elimination at `02:46DC`; both modes execute
-the below-pivot loop at `02:46EF`–`02:470D`. The carry-set path is `ref(`,
-not `augment(`. [confirmed]
-
-The separate single-byte `2Dh` branch calls `_Factorial = 4B85h`;
-`4B88h` names `_YONOFF`. Neither identifies a row-reduction evaluator.
-Remaining: complete matrix multiply/inverse paths, command-specific error
-and archive behavior, and bounded traces distinguishing numeric `seq(`
-evaluation from editor and parse-ahead visits. See [Matrices and lists](sub-matrix-list.md).
+Trace multiplication and inversion from parser entry to result. Check error
+and archive behavior by command. For `seq(`, isolate numeric evaluation from
+editor and parse-ahead visits. See [Matrices and lists](sub-matrix-list.md).
 
 ### Parser and archive residuals
 
-The `Asm(`/`AsmPrgm` setup before the `ram:9D95` payload handoff is
-byte-pinned at `07:5762`–`57D4`: `_ChkFindSym`, size checks against `0x2000`,
-`_InsertMem` growth of `userMem`, `LDIR` payload copy, CPU-speed port-`0x20` state
-save, cleanup handler `0x5800`, and the `07:57FD` jump to `0x9D95`. The entry
-gate accepts compiled `BB 6D` at `07:5772`. The nonmatching branch at
-`07:5774` selects the text path at `07:57D4`; its helper checks `BB 6C`
-at `07:5849`/`07:5850` and decodes hexadecimal source through
-`07:5717`–`07:5755`. Both launch forms are decoded. [confirmed]
-
-The loop records are resolved. `For(` owns four 9-byte FPS slots; `While` and
-`Repeat` own one. Their OPS records contain the continuation, one-based parser
-offset, and previous `cleanTmp` depth. Six TilEm cases cover normal loops,
-nesting, `Return`, `Stop`, and error cleanup. [confirmed]
-
-The `Input`/`Prompt` entry editor is also resolved at the requested boundary.
-The page-06 editor maintains left and right token spans around a movable gap,
-then hands accepted text to `38:5978` → `38:5B2B`. Four TilEm cases cover an
-empty retry, wrapped edit/cursor redraw, **[ON]** cleanup, `Prompt`, and the
-separate `Menu(` route. [confirmed]
-
-A RAM assembly program can bcall `_ParseInp` (`4A9Bh`) with a BASIC program
-name in OP1. In a matched TilEm comparison on the retail OS 2.55MP image,
-the named target displayed `CALLED` and its wrapper resumed at `AFTER`.
-Changing only the operand to `_ParseInpLastEnt` (`4B07h`) selected the
-last-entry program and produced `ERR:INVALID`. [confirmed] Interactive
-commands, archived targets, and direct-call error unwinding remain untested.
-See [ASM to BASIC](sub-tibasic-examples.md#asm-to-basic).
-
-The group receive path is resolved. Receiving a `.8xg` stores each member as an
-individual variable through the standard link variable-receive loop; no
-`0x17` object or page-`07` guard is involved. A mixed group confirms that the
-receiver honors the archive attribute per member. `HELLO` lands on Flash page
-`08`, while `FACTOR` remains in RAM. Invoking the archived program takes the
-page-byte guard to `ERR:ARCHIVED`. See
-[Variables, archive and unarchive](sub-vat-archive.md#resolved-behavior-and-open-items).
-[confirmed]
+Can a RAM assembly program call interactive BASIC commands or archived
+programs through `_ParseInp`? Trace how the OS unwinds a direct call on error.
+Use the [matched `_ParseInp` and `_ParseInpLastEnt` runs](sub-tibasic-examples.md#asm-to-basic)
+as controls.
 
 ## Resident-runtime experiments
 
@@ -323,12 +214,6 @@ On TA2 and TA3 units:
 See [Clock, timers, and power](clock-timers-power.md),
 [Keypad and ON-key hardware](keypad-on-hardware.md#resolved-findings-and-open-hardware-tests),
 and [Interrupts](interrupts.md#emulator-comparison).
-
-## Closed audit boundary
-
-The ROM-wide I/O census is complete. It classifies all 35 aligned
-non-descriptor immediate candidates and all 37 register/block-I/O opcode pairs;
-no unresolved immediate or computed-`C` candidate remains. [confirmed]
 
 ## Reproduction paths
 
