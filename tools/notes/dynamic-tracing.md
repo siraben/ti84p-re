@@ -400,6 +400,82 @@ events), `--stop-on-ret-underflow`, `--stop-on-sp-underflow`, `--step`
 rather than paged-address resolution.
 
 
+### Numeric register traces (OS 2.55MP)
+
+`tools/probes/tilem/numeric_trace.c` runs **on the host**. It loads a local
+ROM without a save file, resets the calculator, presses keys and samples OP1–OP6
+before execution at physical Flash addresses. It never saves the modified image.
+Use [tilem-headless](https://github.com/siraben/tilem-headless/tree/795359d55068af7f99cebd42f8500b69b735eb8b)
+`795359d55068af7f99cebd42f8500b69b735eb8b` (not the separate portable-probe
+pin). From the repository root with a C99 compiler:
+
+```sh
+export PYTHONPATH=$PWD/tools
+export TI84_NUMERIC_TRACE=/tmp/numeric-trace
+d=$HOME/Git/tilem-headless/emu
+cc -std=c99 -O2 '-DPACKAGE_VERSION="2.0"' -I"$d" \
+  tools/probes/tilem/numeric_trace.c tools/probes/tilem/tilem_probe_support.c \
+  "$d"/*.c "$d"/*/*.c -lm -o "$TI84_NUMERIC_TRACE"
+python -m unittest -v tests.rom.test_numerics
+# Page, comma-separated logical PCs and scan codes are hexadecimal.
+# ON ENTER CLEAR SIN 1 ENTER
+"$TI84_NUMERIC_TRACE" tools/rom.bin 2 74a4,74e6,752a,75c4 29 9 f 26 22 9
+# MathPrint integral of X^32 over [-1,1]
+"$TI84_NUMERIC_TRACE" tools/rom.bin 7 6642,661e,6621,63fe,6579 \
+  29 9 f 2f 14 11 22 3 22 3 28 e 12 1a 3 3 28 9
+```
+
+Each stdout line is `page:pc` followed by six 11-byte hex strings and five
+hexadecimal words (AF, BC, DE, HL, SP). Decode
+only at known boundaries: OP5 holds **binary counts**, not a TIFloat, during
+rotation. The live tests require the canonical retail SHA-256
+`7d9a7d96d89fc552ebee6afdbdd011fdc6047be9c16d308245dff07eb1f7bd6d`.
+Without the environment variable, the live cases skip; the moment and model
+checks are ROM-free. The table check skips if `tools/rom.bin` is absent.
+
+Research log, starting from `c17e7512`:
+
+1. Follow `4A83h` rather than page-33 labels. Packed prefixes `99145537` and
+   `94910791` hit `07:66FC` and `07:66F3`. The page-07 indices, moments and
+   callback traces independently constrain the rule. `X^32` separates one
+   panel from refinement; `sin(100X)` distinguishes a full final level from
+   early termination. Initially one half-panel K differed by one last digit
+   (`.030303030315067` in Decimal vs `.030303030315068` in TilEm). Replaying
+   the captured integrand returns eliminated that difference, isolating the
+   error to host exponentiation. Repeated 14-digit multiplication now matches
+   all 105 returns. `X>.1` separately exposed truncation during alignment.
+2. Recompute the rotation constants before fitting digits. The earlier
+   `sin(.5)` digit witness did not reproduce. Sampling the unrounded OPs
+   exposed a count of ten and an even-step sign convention. The tests compare
+   all eight phase-three row exits, not just the display.
+3. Check timer history rather than repeating the community ZIP inventory.
+   The HTML history route returned 403, but the WikiTI API exposed the original
+   reports; see the timer and ASIC chapters. The three TI support pages
+   (34694, 13341, 11693) returned service-outage pages; none is used as proof
+   of a ROM implementation. No second OS version was present in the local
+   repository.
+4. Reuse the same hooks with `Y1=X²`, blank `Y2`, `Y3=X+1`. The scalar
+   parser call is inside `4741h` despite its include-file name. See the
+   TABLE chapter for the VAT selection mask and seven-row order.
+5. For DISTR, the existing wizard macro was insufficient to isolate the
+   numeric call. Continue through Paste and Enter. An extra Enter repeats
+   the calculation, so check dispatch counts as well as target hits. Direct
+   coefficient searches for `1.2533139982896`, `3.151563731`, `42353.689509744`
+   and `6.744950724592` did not establish a source library. The statistical
+   models use ROM order and intermediate values, not an attribution to a
+   particular library.
+6. Compare `39:4413` against Netlib DFZERO. Square and cube roots take
+   secant steps; eighth and tenth roots separately expose the outside-step
+   rejection and four-step contraction check. Applying `00:234A` to the
+   residual fixed an extra host iteration.
+7. Separate angle reduction (`735D` to `7489`), the rotation kernel, and
+   signs/rounding at `7617`. A comparison across the stored π/4 value
+   exposes truncation at `744C`; `.1` and `.01` exercise the scale carry.
+   `sinh(.05)` reaches the exceptional hyperbolic seed without injecting OP
+   data: `36 21 2b`, 25 instances of `01`, then `09 19 21 1b`. Composing
+   the independent sine and integration models reproduces all 375 callback
+   results, not just the final estimate.
+
 ### Guarded fixtures and pinned emulator probes
 
 The longer recipes live in their own notes:

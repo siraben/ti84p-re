@@ -8,16 +8,16 @@ from identified calculators. Each link leads to the evidence for that subsystem.
 
 ### Floating-point table semantics
 
-What function do the eight rows at `02:7201` represent? Derive the relation
-between the signed steps, the product from `02:7281`, and the final sine and
-cosine. Check the residual and both coordinates, not just the display value.
+Bound the error in the decimal rotations. Test degree conversion, tangent
+poles and large hyperbolic arguments. Does double rounding explain how TI
+generated the exceptional gain at `02:7299`?
 See [Floating point](floating-point.md).
 
 ### Numerical calculus and finance
 
-Identify the integration rule behind `4A83h` → `07:6365`. Which intervals does
-it refine, and when does it report an error? Recover the root solver's update
-and stopping rules. Trace finance commands from their callers rather than
+Test allocation failure and extreme exponents in the Gauss–Kronrod queue.
+How does the solver obtain a bracket and recover from undefined samples?
+Trace finance commands from their callers rather than
 assigning unidentified code on pages `33` and `3A` by proximity.
 See [Solver and numerical methods](sub-solver-numeric.md).
 
@@ -31,15 +31,14 @@ See [Solver and numerical methods](sub-solver-numeric.md).
 
 ### TABLE evaluation
 
-Trace the seven-row loop at `05:6205` with nonadjacent equations selected.
-How does it choose an equation, compute X and evaluate the cell? Compare
-parser errors in automatic and Ask modes. Test `TblRng` directly rather than
+Follow the list branch at `35:7DDB` and compare parser errors in automatic
+and Ask modes. Test `TblRng` directly rather than
 inferring its behavior from nearby comparisons. See [TABLE and Y-variables](sub-table-yvars.md).
 
 ### Statistics command families
 
-Follow execution from the page-`38` parser into page `3A`. Identify the
-DISTR algorithms, map the `3A:7DF4` pointers to test-menu entries and find
+Recover discrete probability recurrences and test distribution endpoints.
+Map the `3A:7DF4` pointers to test-menu entries and find
 which tests store `TStat` at `3A:54D7`. Check candidate `PStat`–`SStat`
 references against instruction boundaries and callers. Page `39` visits
 while entering an expression may only draw it. See [Statistics](sub-statistics.md#remaining-questions).

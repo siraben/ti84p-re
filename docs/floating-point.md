@@ -263,8 +263,8 @@ supplies the base-conversion and trig-reduction constants. [confirmed]
 `_SinCosRad` uses the same recurrence shape on the range-reduced angle.
 `trig_recurrence_table_a` (`02:7201`) and
 `trig_recurrence_table_b` (`02:7281`) each contain eight rows with two
-sign/phase variants selected by `OP5.value.type` bit 7. The exact rotation
-identity encoded by each row remains open. [confirmed]
+circular and hyperbolic variants selected by `OP5.value.type` bit 7.
+The first table gives the angle steps and the second compensates the gain. [confirmed]
 
 ### `_LnX` — natural log (`02:6EFD`) [confirmed]
 
@@ -298,8 +298,25 @@ This routine keeps its range reduction on Flash page `02`:
 2. **Exponent gate.** <code>LD A,(0x8479)</code><br><code>SUB 0x80</code><br><code>JP C,02:73D4</code><br><code>CP 0x0C</code><br><code>JP NC,ram:26F4</code> — magnitudes below 1 skip the initial full-period reduction. Decimal exponents ≥ 12 raise DOMAIN directly. The bound is ROM-confirmed; a formal reduction-error bound is not established here.
 3. **Reduce the angle.** It reduces against the stored period constants and takes the fractional part to find the quadrant. The reduction constants are the page-0x02 BCD block:
    - `02:7D81` — the 2π full-turn modulus (mantissa `62 83 18 53 07 17 96` = `6.2831853…`), copied to the OP3 work reg via <code>LD HL,02:7D81</code><br><code>CALL ram:1AE2</code> (`ram:1AE2`/`copy7_from_8490` copies 7 mantissa bytes to `0x8490`).
-   - `02:7D8E`, `02:7D95`, `02:7D96` — companion constants used in the quadrant-fixup / remainder comparisons (`CALL ram:1D7B` magnitude compare at `02:73B1`/`02:7447`).
-   The quadrant (0–3) is accumulated in `B`/`bStack_1` (bits 0/3/6) and decides sin-vs-cos and the result sign (the `XOR 0x1 / OR 0x8 / XOR 0x8` flag juggling at `02:7424`–`02:7464`).
+   - `02:7D88`, `02:7D8F`, `02:7D96` — `3.1415926535898`, `.78539816339745` and `1.5707963267949`. `7D8E` and `7D95` are the **ends** of the first two mantissas, passed to the backward comparison at `ram:1D7B`.
+
+   `02:7388`–`73A2` computes the remainder of the magnitude by repeated
+   decimal subtraction and digit shifts. At or above the stored half turn,
+   `73C6` reflects it about the full turn and toggles the sign. Start the
+   flags at 3 for negative, 0 otherwise. Subtracting a quarter turn at
+   `7416` toggles bit 0 and sets bit 3. If the remainder is at least the
+   stored eighth turn, reflect it about the quarter turn and toggle bit 3.
+   The `744C` right shift **truncates** a sub-unit operand before this
+   reflection: `.78539816339745` and `.78539816339746` both become
+   `.78539816339750`. At `75F0`–`7611`, bit 3 selects the swapped pair,
+   bit 1 negates sine and low bits 1 or 2 negate cosine. `7615`–`7623`
+   returns sine, copies cosine or divides the pair for tangent.
+
+   **Emulator observed.** The 14-digit period matters for large inputs.
+   For `100000000000` radians the remainder is `1.1906593591036`, the
+   reduced angle is `.38013696769130` and the sine is `.92861382274537`.
+   The mathematical sine is about `.92869366049659`. A correct rotation
+   kernel cannot restore digits lost to the period constant.
 4. **Per-digit evaluation.** The reduced argument enters
    `trig_hyperbolic_recurrence` (`02:7489`), distinct from the log/exp table loops. For
    `sin(1)`, the reduced argument is
@@ -313,7 +330,7 @@ This routine keeps its range reduction on Flash page `02`:
      is bit 7 of `OP5.value.type`.
      `ram:1A94` copies the eight bytes. `fp_align_round_diff` aligns the row
      into `OP3` at scale $10^{-(k+1)}$. A non-restoring subtract/add sweep
-     reduces the accumulator modulo 1 and stores one decimal digit in
+     reduces the accumulator modulo 1 and stores one binary count in
      `OP5.value.mantissa[k]`. For `sin(1)`, the digits are
      `6,3,8,8,2,4,3,6`, leaving $u \approx 2.56\times10^{-9}$. [confirmed]
    - **Phase 2 — correction product (`02:74E6`–`02:7528`).** Entry `02:7312`
@@ -329,7 +346,90 @@ This routine keeps its range reduction on Flash page `02`:
      For `sin(1)`, it produces `OP4 = 0.8414709848078931`, with
      `cos(1) = 0.5403023058681400` alongside. [confirmed]
 
-   The closed-form identity of the phase-1 digit map remains open; see [Open questions](open-questions.md#static-analysis-work).
+#### Decimal pseudo-rotations
+
+For row $i=1,\ldots,8$, let $s_i=10^{-i}$. The two columns of table A,
+read as integers divided by $10^{15}$, are $\arctan(s_i)/s_i$ and
+$\operatorname{atanh}(s_i)/s_i$. Rounding the power series to that scale
+recovers all 16 entries. Table B gives the starting gain correction for a
+loop **starting** at row $i$:
+
+$$
+B_i=\prod_{j=i}^8(1+\epsilon s_j^2)^{-5}.
+$$
+
+The circular column uses $\epsilon=1$ and scale $10^{16}$, the hyperbolic
+column $\epsilon=-1$ and scale $10^{15}$. Direct rounding matches 15 entries.
+At `02:7299` the scaled value is `1000505203081329.499…`, stored as
+`1000505203081330`. Rounding first to tenths and then to integers matches
+all 16. This is a mathematical fit, not proof of TI's table-generation method.
+The 16 rows at `02:7181` also match $10^{16}\log_{10}(1+10^{-k})$ rounded
+to integers for $k=0,\ldots,15$. [confirmed]
+
+On the circular path with initial exponent `7Fh`, the working integer unit
+is $10^{-16}$. Round each table-A integer right by $i-1$ decimal places to
+obtain the step. Starting positive, subtract until the residue is negative;
+starting negative, add until it is nonnegative. If crossing took an odd
+number $d$ of operations, undo the crossing step (`02:74CD`–`02:74D3`).
+The net count is $m=d-(d\bmod 2)$, and the direction changes only when $d$
+is even. `OP5` stores $d$, which can be **10**. `02:74E3` adds one final
+step to a negative residue, making the seed nonnegative. [confirmed]
+
+Phase 2 adds back $(10-m)/2$ powers of $1+s_i^2$ per row. In exact
+arithmetic this leaves $(1+s_i^2)^{-m/2}$, precisely the inverse length
+gain for $m$ pseudo-rotations. Phase 3 starts with cosine coordinate $x=B$
+(the corrected gain) and sine coordinate $y=uB$ (truncated to the working
+scale on the traced path). For direction $q=+1$ initially, each step is
+
+$$
+(x,y)\gets(x-q\,R_i(y),\ y+q\,R_i(x)),
+$$
+
+where $R_i$ shifts right $i$ decimal places and rounds half up. `02:7580`
+saves the old sine before updating it. `02:7573` clears the count's low bit;
+`02:75CA`–`02:75D6` reverse direction on equality with the stored count.
+The last row uses $d-1$ for positive direction and $d$ for negative direction
+(`02:7564`–`02:756C`), accounting for the final residual adjustment. One
+extra or missing last step changes the ideal gain only at order $10^{-16}$.
+This is a decimal CORDIC-style rotation with precomputed counts, not a
+polynomial approximation. [confirmed]
+
+**Emulator observed.** On the canonical retail image, `sin(.5)` gives
+`6,10,2,1,2,5,8,5`, residue `25863456` and gain `9701040282052211` in
+working units. The earlier `3,9,9,3,8,4,4,2` witness did not reproduce.
+For `sin(1)` the actual input at `02:74A4` is `5707963267949000`, not the
+ideal real remainder. At `02:75C4` after row eight, the two mantissas are
+`5403023058681427` and `8414709848078946`. These are before final processing.
+The [trace tests](https://github.com/siraben/ti84p-re/blob/main/tools/notes/dynamic-tracing.md#numeric-register-traces-os-255mp)
+compare both 16-digit coordinates after every row for `.2`, `.3`, `.5` and `1`.
+The expanded replay checks 130 row exits across 20 inputs including smaller
+arguments, cosine, tangent and two `sinh(` calls. It also checks the rounded
+pair before operation selection. In `fnInt(sin(100X),X,0,1)` the independent
+radian model matches all **375** integrand results and all 25 pairs of
+Gauss and Kronrod estimates as stored decimals. These are finite witnesses,
+not a global accuracy guarantee.
+
+#### Scale changes and hyperbolic mode [confirmed]
+
+`02:76AD`–`76BA` skips the recurrence below biased exponent `78h`, using the
+small-argument pair $(r,1)$. Otherwise the first zero-based table index is
+$k=127-\mathrm{exp}$. The aligned angle step for one-based row $i$ now shifts
+by $i-1-k$ places, and the seed uses $B_{k+1}$. `02:7475`–`7486` sets bit 6
+when the circular mantissa is at most `1002000000000000`. This gives the sine
+coordinate one more decimal place. If its scale offset is $l=k+\text{bit6}$,
+the shifts applied to cosine and sine respectively are $i-l$ and $i+l$.
+Carry at `7590` shifts the sine sum right, reinserts the leading one and
+decrements $l$. The `.1` and `.01` cases exercise this path.
+
+For small `sinh(`, `02:7641` loads `80h` and calls `7489` without the bit-6
+test. The angles become atanh steps and `ram:1D06` subtracts the shifted
+gain term instead of adding it. The cosine-coordinate update now **adds**
+$qR_i(y)$ instead of subtracting it. The pair uses scale $10^{15}$ before
+adjusting for skipped rows. For `.5`, `74E6` has counts `5,10,2,7,6,5,8,8`,
+`752A` has gain mantissa `1020815407461875`, and `7617` gives
+`.52109530549375` and `1.1276259652064`. At `.05` the initial gain uses
+the exceptional `7299` entry discussed above. Both traces use the actual
+catalog item `01:7EAB` (`00 E6`), reached by CATALOG, S, 25 down, Enter.
 
 > **Dynamic confirmation.** Traced under headless TilEm: `sin(1)` in radian mode
 > ([`sin1.macro`](https://github.com/siraben/ti84p-re/blob/main/tools/macros/sin1.macro)) drives `_SinCosRad`. The flag init,
@@ -392,7 +492,7 @@ copies the eight-byte row to the destination. [confirmed]
 [14] 00 00 00 00 00 00 00 43  [15] 00 00 00 00 00 00 00 04
 ```
 
-The two trig recurrence tables hold the forward sin/cos near-unity factors.
+The two trig recurrence tables hold the scaled angle and gain factors.
 Each row is 16 bytes: the first eight-byte variant is selected when
 `OP5.value.type` bit 7 is clear, and the second when it is set.
 
