@@ -214,20 +214,28 @@ separate the accumulator entries: `_EToX` uses `fp_add_mantissa`
 \caption{Logarithm by pseudo-division (table $c_k=\log_{10}(1+10^{-k})$ at \texttt{02:7181})}
 \begin{algorithmic}
 \REQUIRE reduced mantissa $x_0 \in [1,10)$, working value $x \gets x_0$, accumulator $L \gets 0$
-\FOR{$k = 0$ \TO $15$}
+\FOR{$k = 0$ \TO $8$}
     \WHILE{$x \cdot (1+10^{-k}) \le 10$}
         \STATE $x \gets x + (x \gg k\text{ digits})$ \COMMENT{$\times(1+10^{-k})$ is a BCD shift-add}
         \STATE $L \gets L + c_k$
     \ENDWHILE
 \ENDFOR
-\RETURN $\log_{10}x_0 \approx 1 - L$ \COMMENT{$x$ driven toward $10$, base conversion multiplies by $\ln 10$}
+\STATE $d \gets \lfloor (10-x)10^{14} \rfloor$ \COMMENT{seven digits, including leading zeros}
+\FOR{$k = 9$ \TO $15$}
+    \STATE $L \gets L + d_k c_k$ \COMMENT{read digits of $d$ left to right}
+\ENDFOR
+\RETURN $\log_{10}x_0 \approx 1 - L$
 \end{algorithmic}
 \end{algorithm}
 ```
 
-The two passes split the coarse digits ($k=0\ldots7$) from the fine digits
-($k=8\ldots15$). `fp_constant_table` (`02:7D42`) supplies $\ln 10$ as row 6
-through `fp_mul_indexed_constant`; `_LogX` skips that final multiply.
+`6FAD` tests bit 3 of the **old** index after incrementing it. The last
+shift-add therefore uses row 8. For `log(2)` the working mantissa at `6FB1`
+is `9999999911706033` and the log accumulator is `6989700005014611`.
+The deficit from $10^{16}$ is `88293967`. The digits `8829396` give the
+repetition counts for rows 9–15. No more trial shifts occur. Exact hits
+such as `log(5)` take `6FEE` instead. `_LnX` multiplies the rounded common
+log by constant 6, `2.302585092994046`.
 
 **Exponential.** `_EToX`/`_TenX` (`02:7066`+) reverse the recurrence, consuming the fractional part $y$ by subtracting $\log_{10}(1+10^{-k})$ while building a product of the factors $1+10^{-k}$. Both paths visit table selectors in increasing order.
 
@@ -235,12 +243,16 @@ through `fp_mul_indexed_constant`; `_LogX` skips that final multiply.
 \begin{algorithm}
 \caption{Exponential by pseudo-multiplication (inverse recurrence)}
 \begin{algorithmic}
-\REQUIRE $y_0 = $ fractional part of $x\log_{10}e$, residual $y \gets y_0$, accumulator $A \gets 1$
+\REQUIRE $y_0 = $ fractional part of the base-ten exponent, residual $y \gets y_0$
 \FOR{$k = 0$ \TO $15$}
-    \WHILE{$y \ge c_k$}
-        \STATE $y \gets y - c_k$
-        \STATE $A \gets A + (A \gg k\text{ digits})$ \COMMENT{$\times(1+10^{-k})$}
-    \ENDWHILE
+    \STATE $d_k \gets \min(9,\lfloor y/c_k \rfloor)$
+    \STATE $y \gets y - d_k c_k$
+\ENDFOR
+\STATE $A \gets 1 + \sum_{k=9}^{15} d_k 10^{-k}$
+\FOR{$k = 0$ \TO $8$}
+    \FOR{$j = 1$ \TO $d_k$}
+        \STATE $A \gets A + (A \gg k\text{ digits})$
+    \ENDFOR
 \ENDFOR
 \RETURN $10^{y_0} \approx A$
 \end{algorithmic}
@@ -250,15 +262,16 @@ through `fp_mul_indexed_constant`; `_LogX` skips that final multiply.
 `logexp_digit_table` powers ln, log, eˣ, and 10ˣ. `fp_constant_table`
 supplies the base-conversion and trig-reduction constants. [confirmed]
 
-> **Dynamic confirmation.** Traced under headless TilEm: `ln(2)`
-> ([`ln2.macro`](https://github.com/siraben/ti84p-re/blob/main/tools/macros/ln2.macro)) drives `_LnX`, whose selector
-> (`02:6F94`) steps `A=00…07` then `08…0F` (the coarse/fine split at the `6FAD AND 0x8`
-> / `6FD3 BIT 4` tests), walking successive `02:7181` rows with a per-step
-> shift-add, then fetches $\ln 10$ via <code>LD A,6</code><br><code>CALL ram:2362</code> and multiplies.
-> `e^{1}` ([`exp1.macro`](https://github.com/siraben/ti84p-re/blob/main/tools/macros/exp1.macro)) drives `_EToX`, which consumes
-> the inverse recurrence with increasing table indices (the inner step is `fp_sub_mantissa` `1d37`, the
-> accumulator add `fp_add_mantissa` `1cb9`), selector sweeping `00…0F` under the
-> `710A CP 0x0F` bound. On-screen results: `.6931471806` and `2.718281828`.
+**TilEm replay.** For `10^.5`, `7142` holds `1477255838667890` in OP4
+and residual 3 in OP1. `714B`–`7156` copies the last seven digits into the
+seed `1000000008667890`. Rows 0–8 then give `3162277660168381` at `7169`.
+For `10^(−2.3)` the exponent is −3 and the fractional part is .7. At ±99
+both powers reach normalization; ±100 instead enter `7053`, where negative
+inputs return zero and positive inputs raise overflow. The
+[replay tests](https://github.com/siraben/ti84p-re/blob/main/tools/tests/rom/test_logexp.py)
+compare packed counts, residuals and mantissas, including the guarded
+conversion by `log10(e)` for `e^x`. The separate near-one log path below
+is outside this model.
 
 `_SinCosRad` uses the same recurrence shape on the range-reduced angle.
 `trig_recurrence_table_a` (`02:7201`) and
@@ -408,6 +421,17 @@ pair before operation selection. In `fnInt(sin(100X),X,0,1)` the independent
 radian model matches all **375** integrand results and all 25 pairs of
 Gauss and Kronrod estimates as stored decimals. These are finite witnesses,
 not a global accuracy guarantee.
+
+#### Degree mode [confirmed]
+
+The OS reduces degrees **before** converting to radians. `737C` uses a
+360-degree period; values above 180 reflect and change sign. `7416` and
+`7454` fold at 90 and 45 degrees. `7472` calls `ram:235D`, multiplying the
+reduced angle by constant 5 (`.01745329251994330`) with two guard digits.
+For `60°` the argument at `7489` is `.5235987755982990` with swap bit 3 set.
+For `100000000000°` the remainder is 280 degrees and the kernel receives
+`.1745329251994330` with flags `0Bh`. The tests switch MODE to Degree and
+compare both output coordinates at `7617` for 16 inputs.
 
 #### Scale changes and hyperbolic mode [confirmed]
 

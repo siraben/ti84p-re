@@ -140,13 +140,18 @@ class Numerics(unittest.TestCase):
         self.assertEqual(differences, {0x7299: 1})
 
 
-def real(op):
+def real(op, digits=14):
     sign = -1 if int(op[:2], 16) & 128 else 1
-    return sign * D(op[4:18]).scaleb(int(op[2:4], 16) - 128 - 13)
+    return sign * D(op[4 : 4 + digits]).scaleb(int(op[2:4], 16) - 127 - digits)
+
+
+def number_keys(value):
+    scan = dict(zip("0123456789.-", "21 22 1a 12 23 1b 13 24 1c 14 19 11".split()))
+    return " ".join(scan[c] for c in str(value))
 
 
 @unittest.skipUnless(TRACE, "set TI84_NUMERIC_TRACE to the host executable")
-class Live(unittest.TestCase):
+class TraceCase(unittest.TestCase):
     def run_keys(self, page, pcs, keys):
         self.assertEqual(file_sha256(DEFAULT_ROM), TI84_PLUS_OS_255MP_SHA256)
         command = [TRACE, DEFAULT_ROM, page, pcs, "29", "9", "f", *keys.split(), "9"]
@@ -158,6 +163,8 @@ class Live(unittest.TestCase):
             events[location[3:]].append(ops)
         return events
 
+
+class Live(TraceCase):
     def test_search_recovery(self):
         cases = [
             ("28 a 1a", lambda x: x + 2, 27, 0),
@@ -315,10 +322,7 @@ class Live(unittest.TestCase):
 
     def test_discrete(self):
         def menu(index, args):
-            scan = dict(
-                zip("0123456789.-", "21 22 1a 12 23 1b 13 24 1c 14 19 11".split())
-            )
-            fields = [" ".join(scan[c] for c in str(x)) for x in args]
+            fields = [number_keys(x) for x in args]
             return "36 17 " + "1 " * index + "9 " + " 9 ".join(fields) + " 9 9"
 
         for index, f, params in [
@@ -459,7 +463,6 @@ class Live(unittest.TestCase):
                 )
 
     def test_radian_reduction(self):
-        scan = dict(zip("0123456789.-", "21 22 1a 12 23 1b 13 24 1c 14 19 11".split()))
         for value in (
             ".78539816339744",
             ".78539816339745",
@@ -478,7 +481,7 @@ class Live(unittest.TestCase):
         ):
             with self.subTest(value=value):
                 events = self.run_keys(
-                    "2", "735d,7367,7489,7617", "26 " + " ".join(scan[c] for c in value)
+                    "2", "735d,7367,7489,7617", "26 " + number_keys(value)
                 )
                 self.assertEqual(real(events["735d"][0][0]), D(value))
                 if value == "1000000000000":
