@@ -38,7 +38,7 @@
             const path_to_root = "";
             const default_light_theme = "navy";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-2b563d2b.js";
+            window.path_to_searchindex_js = "searchindex-ee27184d.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-dfcf5070.js"></script>
@@ -678,7 +678,31 @@ its distance from one is below <code>3e-7</code> (<code>79h</code> exponent and 
 threshold) or zero. <code>4D43</code>–<code>4D48</code> also stops at a three-digit iteration count.
 These recurrences resemble the incomplete-function routines in <em>Numerical
 Recipes</em>; similarity does not establish derivation. The executable model
-uses host logs and gamma for the scale, not an exact TI arithmetic emulator.</p>
+uses the reconstructed base-ten log gamma for the scale. Natural logs,
+exponentiation and the fractions still use host arithmetic.</p>
+<h3 id="scalar-discrete-distributions-confirmed"><a class="header" href="#scalar-discrete-distributions-confirmed">Scalar discrete distributions [confirmed]</a></h3>
+<p>All three families distinguish an integer <strong>mass</strong> argument from a cumulative
+cutoff. In TilEm, <code>1.5</code> reaches the call at <code>02:6A12</code> but does not return
+through <code>6A15</code> for any of the three mass functions. Cumulative functions use
+<code>floor(x)</code> and return zero below the support. The following formulas describe
+the scalar paths, not the optional list output.</p>
+<ul>
+<li><strong>Binomial.</strong> <code>3A:4480</code> handles <code>p=0</code> and <code>p=1</code> as point masses. Otherwise
+<code>44BB</code> forms the odds $p/(1-p)$. The three <code>42DB</code> arguments are $n+1$,
+$k+1$ and $n-k+1$. The ROM adds the base-ten log of the binomial coefficient
+to $n\log_{10}(1-p)+k\log_{10}(p/(1-p))$ before raising ten to the result.
+For <code>(10,.5,3)</code> the arguments are <code>11,4,8</code>; <code>4529</code> receives <code>−.9311187105926</code>
+and <code>452C</code> returns <code>.11718749999989</code>. The CDF uses $I_{1-p}(n-k,k+1)$
+at <code>4628</code> for $0\le k&lt;n$, not a sum of mass calls.</li>
+<li><strong>Poisson.</strong> <code>43C6</code> requires a positive rate. <code>440D</code> exponentiates
+$k\log_{10}\lambda-\log_{10}\Gamma(k+1)-\lambda\log_{10}e$.
+The CDF at <code>480F</code> passes $(k+1,\lambda)$ to upper gamma <code>4849</code>:
+input <code>(2,3.5)</code> gives <code>(4,2)</code>. Neither zero-rate command returns normally.</li>
+<li><strong>Geometric.</strong> <code>46CC</code> counts trials from one: $p(1-p)^{k-1}$. <code>445E</code>
+uses $1-(1-p)^k$. Both accept <code>p=0</code> and return zero at <code>k=3</code>; <code>p=1</code>
+gives unit mass at the first trial. For <code>(.5,3.5)</code>, <code>4477</code> raises <code>.5</code> to
+the third power and the CDF returns <code>.875</code>.</li>
+</ul>
 <h3 id="inverse-students-t-confirmed"><a class="header" href="#inverse-students-t-confirmed">Inverse Student’s t [confirmed]</a></h3>
 <p><code>62CD</code> prepares $q=1-p$ and the degrees of freedom. For interior probabilities,
 <code>62F4</code> calls <code>50EE</code>, which seeds $t$ with the normal upper quantile of $q$.

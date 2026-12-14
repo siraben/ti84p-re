@@ -39,7 +39,7 @@
             const path_to_root = "";
             const default_light_theme = "navy";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-2b563d2b.js";
+            window.path_to_searchindex_js = "searchindex-ee27184d.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-dfcf5070.js"></script>
@@ -13569,7 +13569,31 @@ its distance from one is below <code>3e-7</code> (<code>79h</code> exponent and 
 threshold) or zero. <code>4D43</code>–<code>4D48</code> also stops at a three-digit iteration count.
 These recurrences resemble the incomplete-function routines in <em>Numerical
 Recipes</em>; similarity does not establish derivation. The executable model
-uses host logs and gamma for the scale, not an exact TI arithmetic emulator.</p>
+uses the reconstructed base-ten log gamma for the scale. Natural logs,
+exponentiation and the fractions still use host arithmetic.</p>
+<h3 id="scalar-discrete-distributions-confirmed"><a class="header" href="#scalar-discrete-distributions-confirmed">Scalar discrete distributions [confirmed]</a></h3>
+<p>All three families distinguish an integer <strong>mass</strong> argument from a cumulative
+cutoff. In TilEm, <code>1.5</code> reaches the call at <code>02:6A12</code> but does not return
+through <code>6A15</code> for any of the three mass functions. Cumulative functions use
+<code>floor(x)</code> and return zero below the support. The following formulas describe
+the scalar paths, not the optional list output.</p>
+<ul>
+<li><strong>Binomial.</strong> <code>3A:4480</code> handles <code>p=0</code> and <code>p=1</code> as point masses. Otherwise
+<code>44BB</code> forms the odds $p/(1-p)$. The three <code>42DB</code> arguments are $n+1$,
+$k+1$ and $n-k+1$. The ROM adds the base-ten log of the binomial coefficient
+to $n\log_{10}(1-p)+k\log_{10}(p/(1-p))$ before raising ten to the result.
+For <code>(10,.5,3)</code> the arguments are <code>11,4,8</code>; <code>4529</code> receives <code>−.9311187105926</code>
+and <code>452C</code> returns <code>.11718749999989</code>. The CDF uses $I_{1-p}(n-k,k+1)$
+at <code>4628</code> for $0\le k&lt;n$, not a sum of mass calls.</li>
+<li><strong>Poisson.</strong> <code>43C6</code> requires a positive rate. <code>440D</code> exponentiates
+$k\log_{10}\lambda-\log_{10}\Gamma(k+1)-\lambda\log_{10}e$.
+The CDF at <code>480F</code> passes $(k+1,\lambda)$ to upper gamma <code>4849</code>:
+input <code>(2,3.5)</code> gives <code>(4,2)</code>. Neither zero-rate command returns normally.</li>
+<li><strong>Geometric.</strong> <code>46CC</code> counts trials from one: $p(1-p)^{k-1}$. <code>445E</code>
+uses $1-(1-p)^k$. Both accept <code>p=0</code> and return zero at <code>k=3</code>; <code>p=1</code>
+gives unit mass at the first trial. For <code>(.5,3.5)</code>, <code>4477</code> raises <code>.5</code> to
+the third power and the CDF returns <code>.875</code>.</li>
+</ul>
 <h3 id="inverse-students-t-confirmed"><a class="header" href="#inverse-students-t-confirmed">Inverse Student’s t [confirmed]</a></h3>
 <p><code>62CD</code> prepares $q=1-p$ and the degrees of freedom. For interior probabilities,
 <code>62F4</code> calls <code>50EE</code>, which seeds $t$ with the normal upper quantile of $q$.
@@ -14418,6 +14442,40 @@ singularities inside the bracket without aborting. [confirmed]</p>
 </ol>
 <p>The sign test <code>39:463A</code> reads <code>OP1.value.type</code> (<code>8478</code>) and <code>OP2.value.type</code> (<code>8483</code>), masks <code>0x80</code>
 and XORs them: Z = same sign, NZ = opposite sign — the bracket sign-change predicate. [confirmed]</p>
+<h3 id="finding-a-bracket-from-zero-confirmed"><a class="header" href="#finding-a-bracket-from-zero-confirmed">Finding a bracket from zero [confirmed]</a></h3>
+<p>With default bounds and guess zero, the solver tries 0 and <code>1e-7</code>. It needs
+<strong>distinct residuals</strong> before it can choose a direction. For <code>X²−2</code> the first
+two residuals both round to −2. <code>39:41E9</code> keeps the right endpoint and moves
+the left one halfway toward it. The helper at <code>4650</code> computes the half-step
+before adding it to the moving point. After 40 midpoint evaluations the
+aligned subtraction cancels to zero. The solver samples zero again, then
+tries <code>2e-7</code> and <code>4e-7</code>. Only the latter changes the rounded residual.</p>
+<p>At <code>42EA</code> the smaller absolute residual determines the direction. On the
+improving path <code>430B</code>–<code>4317</code> doubles the displacement <strong>from a fixed anchor</strong>.
+For <code>X+2</code> the anchor is <code>1e-7</code> and the successive probes are <code>−1e-7</code>,
+<code>−3e-7</code>, <code>−7e-7</code>, not successive powers of two. A sign change at <code>4354</code>
+transfers the last pair through <code>43A3</code>. The model reproduces every search
+argument for <code>X+2</code> and the four powers below, including 67 evaluations per
+power before the bracketed steps.</p>
+<p>An undefined sample need not end the search. <code>40FF</code>–<code>414A</code> tries the other
+side and bounds. With only one valid side, <code>4153</code> bisects toward it.
+<code>4650</code> rejects a half-step no larger than <code>1e-13</code> times the magnitude of the
+reference point, or <code>1e-99</code> at zero (<code>46EA</code> and <code>46E1</code>). In TilEm:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Expression</th><th>Search observations at <code>4692</code></th></tr>
+</thead>
+<tbody>
+<tr><td><code>ln(X)</code></td><td><code>0, −1e-7, −1e99, 1e-7, 0, 5e-8</code>; four errors, 31 evaluations through the sign change</td></tr>
+<tr><td><code>√(−X)−1</code></td><td>After <code>1e-7</code> and <code>1e99</code> fail, 305 positive midpoints fail. <code>471D</code> supplies <code>−1e-13</code>; the bracket appears on evaluation 353.</td></tr>
+<tr><td><code>1/X−2</code></td><td><code>−1e-7</code> and <code>1e-7</code> straddle a pole. The solver enters <code>45B1</code> 110 times and exits via <code>45A2</code> with <code>99h</code> (ITERATIONS), not a root.</td></tr>
+</tbody>
+</table>
+</div>
+<p>The replay checks the first two argument streams, not the pole recovery loop.
+It stops on unsupported restarts, including a worsening residual without a
+sign change. A sign change alone does not prove continuity.</p>
 <h3 id="iteration-loop-confirmed"><a class="header" href="#iteration-loop-confirmed">Iteration loop [confirmed]</a></h3>
 <p>The <strong>bracketed</strong> path matches the safeguarded secant iteration of
 <a href="https://www.netlib.org/slatec/src/dfzero.f">SLATEC DFZERO, labels 2–9</a>
@@ -14709,8 +14767,8 @@ do not dispatch these numerical functions.</p>
 <p>The token widths and caller-to-body mappings above come from ROM bytes and the
 SDK token definitions. The centered derivative formula and default step are
 decoded, as are the integration entry/default tolerance and root error filter.</p>
-<p>Remaining work includes integration queue and memory limits, root bracket
-acquisition and undefined-value retries, finance-command caller mapping, and each
+<p>Remaining work includes integration queue and memory limits, nonzero guesses,
+search restarts and post-bracket retries, finance-command caller mapping, and each
 function’s variable restoration after non-local errors. Five-byte natural-loop
 OPS records belong to page <code>38</code>, as documented in
 <a href="#ti-basic-execution">TI-BASIC execution</a>; they are not established by the
@@ -25616,7 +25674,7 @@ generated the exceptional gain at <code>02:7299</code>?
 See <a href="#floating-point-engine">Floating point</a>.</p>
 <h3 id="numerical-calculus-and-finance"><a class="header" href="#numerical-calculus-and-finance">Numerical calculus and finance</a></h3>
 <p>Test allocation failure and extreme exponents in the Gauss–Kronrod queue.
-How does the solver obtain a bracket and recover from undefined samples?
+Trace nonzero solver guesses, direction restarts and retries inside a bracket.
 Trace finance commands from their callers rather than
 assigning unidentified code on pages <code>33</code> and <code>3A</code> by proximity.
 See <a href="#solver-and-numerical-methods">Solver and numerical methods</a>.</p>
@@ -25633,7 +25691,7 @@ selected equations and the graph mode.</li>
 and Ask modes. Test <code>TblRng</code> directly rather than
 inferring its behavior from nearby comparisons. See <a href="#table-and-y-variables">TABLE and Y-variables</a>.</p>
 <h3 id="statistics-command-families"><a class="header" href="#statistics-command-families">Statistics command families</a></h3>
-<p>Recover discrete probability recurrences and test distribution endpoints.
+<p>Trace list-valued distributions, extreme tails and the beta reflection tie.
 Map the <code>3A:7DF4</code> pointers to test-menu entries and find
 which tests store <code>TStat</code> at <code>3A:54D7</code>. Check candidate <code>PStat</code>–<code>SStat</code>
 references against instruction boundaries and callers. Page <code>39</code> visits

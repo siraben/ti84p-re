@@ -38,7 +38,7 @@
             const path_to_root = "";
             const default_light_theme = "navy";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-2b563d2b.js";
+            window.path_to_searchindex_js = "searchindex-ee27184d.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-dfcf5070.js"></script>
@@ -254,6 +254,40 @@ singularities inside the bracket without aborting. [confirmed]</p>
 </ol>
 <p>The sign test <code>39:463A</code> reads <code>OP1.value.type</code> (<code>8478</code>) and <code>OP2.value.type</code> (<code>8483</code>), masks <code>0x80</code>
 and XORs them: Z = same sign, NZ = opposite sign — the bracket sign-change predicate. [confirmed]</p>
+<h3 id="finding-a-bracket-from-zero-confirmed"><a class="header" href="#finding-a-bracket-from-zero-confirmed">Finding a bracket from zero [confirmed]</a></h3>
+<p>With default bounds and guess zero, the solver tries 0 and <code>1e-7</code>. It needs
+<strong>distinct residuals</strong> before it can choose a direction. For <code>X²−2</code> the first
+two residuals both round to −2. <code>39:41E9</code> keeps the right endpoint and moves
+the left one halfway toward it. The helper at <code>4650</code> computes the half-step
+before adding it to the moving point. After 40 midpoint evaluations the
+aligned subtraction cancels to zero. The solver samples zero again, then
+tries <code>2e-7</code> and <code>4e-7</code>. Only the latter changes the rounded residual.</p>
+<p>At <code>42EA</code> the smaller absolute residual determines the direction. On the
+improving path <code>430B</code>–<code>4317</code> doubles the displacement <strong>from a fixed anchor</strong>.
+For <code>X+2</code> the anchor is <code>1e-7</code> and the successive probes are <code>−1e-7</code>,
+<code>−3e-7</code>, <code>−7e-7</code>, not successive powers of two. A sign change at <code>4354</code>
+transfers the last pair through <code>43A3</code>. The model reproduces every search
+argument for <code>X+2</code> and the four powers below, including 67 evaluations per
+power before the bracketed steps.</p>
+<p>An undefined sample need not end the search. <code>40FF</code>–<code>414A</code> tries the other
+side and bounds. With only one valid side, <code>4153</code> bisects toward it.
+<code>4650</code> rejects a half-step no larger than <code>1e-13</code> times the magnitude of the
+reference point, or <code>1e-99</code> at zero (<code>46EA</code> and <code>46E1</code>). In TilEm:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Expression</th><th>Search observations at <code>4692</code></th></tr>
+</thead>
+<tbody>
+<tr><td><code>ln(X)</code></td><td><code>0, −1e-7, −1e99, 1e-7, 0, 5e-8</code>; four errors, 31 evaluations through the sign change</td></tr>
+<tr><td><code>√(−X)−1</code></td><td>After <code>1e-7</code> and <code>1e99</code> fail, 305 positive midpoints fail. <code>471D</code> supplies <code>−1e-13</code>; the bracket appears on evaluation 353.</td></tr>
+<tr><td><code>1/X−2</code></td><td><code>−1e-7</code> and <code>1e-7</code> straddle a pole. The solver enters <code>45B1</code> 110 times and exits via <code>45A2</code> with <code>99h</code> (ITERATIONS), not a root.</td></tr>
+</tbody>
+</table>
+</div>
+<p>The replay checks the first two argument streams, not the pole recovery loop.
+It stops on unsupported restarts, including a worsening residual without a
+sign change. A sign change alone does not prove continuity.</p>
 <h3 id="iteration-loop-confirmed"><a class="header" href="#iteration-loop-confirmed">Iteration loop [confirmed]</a></h3>
 <p>The <strong>bracketed</strong> path matches the safeguarded secant iteration of
 <a href="https://www.netlib.org/slatec/src/dfzero.f">SLATEC DFZERO, labels 2–9</a>
@@ -545,8 +579,8 @@ do not dispatch these numerical functions.</p>
 <p>The token widths and caller-to-body mappings above come from ROM bytes and the
 SDK token definitions. The centered derivative formula and default step are
 decoded, as are the integration entry/default tolerance and root error filter.</p>
-<p>Remaining work includes integration queue and memory limits, root bracket
-acquisition and undefined-value retries, finance-command caller mapping, and each
+<p>Remaining work includes integration queue and memory limits, nonzero guesses,
+search restarts and post-bracket retries, finance-command caller mapping, and each
 function’s variable restoration after non-local errors. Five-byte natural-loop
 OPS records belong to page <code>38</code>, as documented in
 <a href="sub-tibasic.html">TI-BASIC execution</a>; they are not established by the
