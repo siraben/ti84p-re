@@ -38,7 +38,7 @@
             const path_to_root = "";
             const default_light_theme = "navy";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-aa86a983.js";
+            window.path_to_searchindex_js = "searchindex-2b563d2b.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-dfcf5070.js"></script>
@@ -309,7 +309,7 @@ BCD constants near <code>02:7D81</code> and runs a separate table-driven digit r
 over the two trig recurrence tables (one row per digit step,
 sign-variant picked by <code>OP5.value.type</code> bit 7) — the per-step <code>bcd_sub_op1_op2</code>
 (<code>ram:1D8A</code>) / <code>bcd_add_8496_8480</code> (<code>ram:1D26</code>) are the shift-and-add BCD steps of that
-recurrence, not a fixed polynomial and not CORDIC for the forward trig. The per-row
+decimal CORDIC-style rotation. Forward trig extracts the rotation counts before applying them. The per-row
 decoding of <code>02:7201</code>/<code>02:7281</code> is detailed in <a href="floating-point.html">floating-point.md</a>.</li>
 </ul>
 <h3 id="inverse-trig-confirmed"><a class="header" href="#inverse-trig-confirmed">Inverse trig [confirmed]</a></h3>
@@ -330,7 +330,18 @@ at <code>02:7909</code>/<code>02:7956</code>/<code>02:7964</code>. The forward e
 <h3 id="power-operator--confirmed"><a class="header" href="#power-operator--confirmed">Power operator <code>^</code> [confirmed]</a></h3>
 <p>The real <code>_YToX</code> entry is bcall <code>47A1h</code>, targeting <code>33:6340</code>. It handles
 zero and sign cases, then uses repeated multiplication for suitable small
-positive integer exponents (<code>33:63DD</code>–<code>6408</code>). Its general path calls
+positive integer exponents (<code>33:63DD</code>–<code>6408</code>). The cutoff is 100: <code>CP 82h</code>
+checks the biased decimal exponent, then the sign and integer tests exclude
+negative and fractional powers. For <code>n=1…99</code>, OP2 keeps the original base;
+<code>DEC A</code> and <code>DAA</code> decrement a packed BCD count, and <code>33:6401</code> calls
+<code>_FPMult</code> exactly <code>n−1</code> times. For <code>2^32</code>, A there runs <code>31h,30h,29h,…,01h</code>.
+The live tests also check 1, 9, 10, 99 and 100. With the 105 arguments of
+<code>fnInt(X^32,X,-1,1)</code>, rounding every multiplication to 14 digits reproduces
+<strong>105/105</strong> callback results and both weighted sums on all seven panels.
+Five successive squarings at the same precision reproduce only 13/105.
+For instance, <code>.5^32</code> gives <code>2.3283064365390e-10</code>, not the once-rounded
+<code>2.3283064365387e-10</code>. [confirmed]</p>
+<p>Its general path calls
 <code>50FEh</code> → <code>02:6F1B</code> with <code>C=1</code> for a base-10 logarithm, multiplies by the
 saved exponent at <code>33:641C</code>, then calls <code>5101h</code> → <code>02:7069</code> for <code>10^x</code>.
 Thus this path evaluates <code>10^(b*log10(a))</code>; it does not enter at <code>02:6D08</code>.</p>

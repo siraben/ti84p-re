@@ -38,7 +38,7 @@
             const path_to_root = "";
             const default_light_theme = "navy";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-aa86a983.js";
+            window.path_to_searchindex_js = "searchindex-2b563d2b.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-dfcf5070.js"></script>
@@ -565,20 +565,137 @@ list data (sets <code>Xmin/Xmax/Ymin/Ymax</code> from <code>minX/maxX/minY/maxY<
 <a href="sub-graphing.html">sub-graphing.md</a>. [standard]</p>
 <hr>
 <h2 id="distr-functions"><a class="header" href="#distr-functions">DISTR functions</a></h2>
-<p>Distribution functions use the <code>BB</code> token family. For example,
-<code>BB 0F</code> is <code>normalcdf(</code> and <code>BB 1B</code> is <code>normalpdf(</code>;
-they are expression functions rather than <code>_OneVar</code> commands.
-The complete numerical caller paths remain open on this page. [standard]</p>
-<p>The macro <code>tools/macros/distr-normalcdf.macro</code> enters
-<code>normalcdf(0,1)</code> through the interactive UI. Its visits to
-<code>39:4A02</code>–<code>39:4F5B</code> belong to the MathPrint editor/layout
-family documented in <a href="sub-equation-display.html">Equation display</a>.
-Whole-run coverage of those routines does not identify the distribution
-calculation. A reduced trace anchored around numeric evaluation is needed.</p>
-<p>The coefficient table at <code>3A:554F</code> below directly establishes a
-normal-tail approximation in the statistics code. Which DISTR entries use
-that approximation, and which use other integration or special-function
-routines, remains [hypothesis].</p>
+<h3 id="execution-dispatch-confirmed"><a class="header" href="#execution-dispatch-confirmed">Execution dispatch [confirmed]</a></h3>
+<p><code>BB 10</code> is <code>normalcdf(</code>. <code>BB 0F</code> is <code>inString(</code>, not a distribution;
+see the <a href="token-tables.html">token table</a>. The wizard visits page <code>39</code> for
+layout. Executing the pasted expression reaches bcall <code>4B9Dh</code> (<code>sta_5eef</code>),
+a <strong>byte-offset dispatcher</strong> on page <code>3A</code>. These offsets are neither menu
+positions nor second token bytes. <code>02:68D4</code> loads <code>1Ah</code> for <code>normalcdf(</code>;
+<code>02:668C</code> loads <code>20h</code> for <code>invNorm(</code> and <code>02:66A3</code> loads <code>0Ch</code> for
+<code>normalpdf(</code>. All three reach <code>EF 9D 4B</code> at <code>02:6A12</code>.</p>
+<pre><code class="language-z80">3A:5EEF  LD E,A
+3A:5EF0  LD D,0
+3A:5EF2  LD HL,5EFAh
+3A:5EF5  ADD HL,DE
+3A:5EF6  CALL 0033h       ; _LdHLind, little-endian target
+3A:5EF9  JP (HL)
+</code></pre>
+<p>The <a href="https://github.com/siraben/ti84p-re/blob/main/tools/tests/rom/test_numerics.py">live tests</a>
+select each item from a reset 2.55MP calculator in TilEm. They compare A at
+<code>5EEF</code>, HL at <code>5EF9</code> and execution at the target. Each cell below gives
+<code>menu position: A → target</code> in hexadecimal. These are the scalar cases;
+list-valued forms can take different paths.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Family</th><th>Density or mass</th><th>Interval or cumulative</th><th>Inverse</th></tr>
+</thead>
+<tbody>
+<tr><td>Normal</td><td><code>1: 0C → 441A</code></td><td><code>2: 1A → 4979</code></td><td><code>3: 20 → 5041</code></td></tr>
+<tr><td>Student’s t</td><td><code>5: 08 → 4766</code></td><td><code>6: 18 → 47BB</code></td><td><code>4: 2A → 62CD</code></td></tr>
+<tr><td>Chi-squared</td><td><code>7: 0A → 4999</code></td><td><code>8: 16 → 473E</code></td><td>—</td></tr>
+<tr><td>F</td><td><code>9: 1C → 4B30</code></td><td><code>A: 14 → 4714</code></td><td>—</td></tr>
+<tr><td>Binomial</td><td><code>B: 0E → 4480</code></td><td><code>C: 10 → 45F0</code></td><td>—</td></tr>
+<tr><td>Poisson</td><td><code>D: 02 → 43C6</code></td><td><code>E: 00 → 480F</code></td><td>—</td></tr>
+<tr><td>Geometric</td><td><code>F: 04 → 46CC</code></td><td><code>G: 06 → 445E</code></td><td>—</td></tr>
+</tbody>
+</table>
+</div>
+<h3 id="normal-distribution-confirmed"><a class="header" href="#normal-distribution-confirmed">Normal distribution [confirmed]</a></h3>
+<p><code>441A</code> standardizes the input, calls <code>443B</code> and divides by the scale.
+<code>443B</code> returns zero for exponent byte ≥ <code>C0h</code>; otherwise it computes
+$\exp(-z^2/2)/2.5066282746310$ using <code>ram:38A9</code> and the constant at <code>4455</code>.
+<code>4979</code> evaluates <strong>upper bound first</strong> (<code>4981</code>), then lower (<code>498A</code>), both
+through <code>54FD</code>. <code>4990</code> subtracts the two upper tails in lower-minus-upper
+order. For <code>normalcdf(0,1)</code>, the observed tails are <code>.15865525956313</code> and
+<code>.49999999947519</code>, giving <code>.34134473991206</code>. In particular the approximation
+does not return exactly one half at zero on this path. All ten intermediate
+products at <code>5529</code> match the <a href="https://github.com/siraben/ti84p-re/blob/main/tools/ti84re/rom/distributions.py">decimal model</a>;
+using host Decimal exponential gives a one-unit last-place difference at 1.</p>
+<p><code>5041</code> forms the complement $q=1-p$ before calling <code>4F88</code>. The core forms
+$r=1-2q$ and returns zero immediately at the median. <code>5017</code> saves the
+polynomial argument and builds a denominator with an implicit constant one;
+<code>5029</code> evaluates coefficients in descending order. Each row of six nine-byte
+reals stores the nonconstant denominator coefficients first, then the numerator.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Condition</th><th>Table</th><th>Argument</th><th>Result before location and scale</th></tr>
+</thead>
+<tbody>
+<tr><td>$0&lt;\lvert r\rvert\le 0.70$</td><td><code>4DB0</code></td><td>$u=r^2$</td><td>$rP_2(u)/Q_3(u)$</td></tr>
+<tr><td>$0.70&lt;\lvert r\rvert\le 0.98$</td><td><code>4DE6</code></td><td>$u=\sqrt{-\ln((1-\lvert r\rvert)/2)}$</td><td>$\operatorname{sgn}(r)P_3(u)/Q_2(u)$</td></tr>
+<tr><td>$0.98&lt;\lvert r\rvert&lt;1$</td><td><code>4E1C</code></td><td>same as above</td><td>same degrees, different coefficients</td></tr>
+</tbody>
+</table>
+</div>
+<p><code>5054</code>–<code>505E</code> multiplies by the scale and adds the mean. There is no Newton
+loop here. <strong>Emulator observed:</strong> for probabilities <code>.5</code>, <code>.75</code>, <code>.15</code>, <code>.149</code>,
+<code>.01</code>, <code>.005</code>, <code>.999</code>, the model matches the transformed argument, denominator
+and returned standard quantile exactly as 14-digit decimals wherever those
+stages run. At <code>.15</code> the central branch still applies; at <code>.01</code> the middle
+branch still applies. For <code>.75</code>, <code>u=.25</code>, denominator <code>.67179977341060</code>,
+result <code>.67448974945029</code>. A source for the coefficient sets remains unknown.</p>
+<h3 id="shared-gamma-and-beta-arithmetic"><a class="header" href="#shared-gamma-and-beta-arithmetic">Shared gamma and beta arithmetic</a></h3>
+<p><strong>ROM verified.</strong> The helper at <code>42DB</code> computes <strong>base-ten</strong> log gamma.
+<code>ram:3873</code> routes to <code>_LogX</code>, and <code>ram:38A3</code> to <code>_TenX</code>. For positive inputs
+below eight it shifts the argument into <code>[2,3]</code> using the gamma recurrence,
+carrying the product or reciprocal in OP4. At <code>4340</code> it subtracts two and
+evaluates a degree-6 numerator (<code>4200</code>) over a degree-7 denominator (<code>423F</code>).
+The leading denominator coefficient is <strong>minus one</strong>, supplied by <code>_FPSub</code>
+at <code>4356</code>, not stored in the table. <code>42BD</code> falls through five calls to <code>42CC</code>
+then one final multiply-add. At eight and above <code>4376</code> uses the Stirling form</p>
+<p>$$
+(x-1/2)\log_{10}x-x\log_{10}e+0.39908993417906+P_5(1/x^2)/x.
+$$</p>
+<p><code>427E</code> holds the correction coefficients. <code>42DE</code>–<code>42EB</code> checks against
+$10^6$. With <code>tpdf(1,20)</code>, <code>43C5</code> yields <code>6.0543366070681</code> and
+<code>5.5597630328769</code> for <code>10.5</code> and <code>10</code>. These agree with the decimal replay.</p>
+<p><code>4849</code> supplies the regularized upper gamma tail $Q(a,x)$ for chi-squared
+($a=\nu/2$, $x$ half the endpoint) and Poisson ($a=\lfloor k\rfloor+1$,
+$x$ the mean). It returns one at zero. With $x&lt;a$, <code>485D</code> seeds term and
+sum at $1/a$, multiplies successive terms by $x/(a+i)$ and stops when
+<code>sum &gt;= term × 1e8</code>. <code>489D</code> scales the sum by $x^a e^{-x}/\Gamma(a)$ and
+complements it. <strong>Equality takes the other branch</strong>: <code>48A3</code> seeds a continued
+fraction with $b=x+1-a$, $C=10^{99}$, $D=1/b$. Each iteration increments
+$b$ by two and uses numerator $i(a-i)$. <code>4914</code>–<code>4931</code> tests the last factor
+against one at scale <code>1e-8</code> and stops by iteration 100. For chi-squared
+intervals from zero to 8 and 10 with ten degrees of freedom, the traces give
+17 series sums and five fraction factors respectively. The first fraction
+factor is <code>.42857142857142</code>.</p>
+<p><code>4BDD</code> implements regularized incomplete beta. The F path at <code>4BC0</code>,
+binomial path at <code>4628</code> and t path at <code>47F7</code> share it. The scale is
+$x^a(1-x)^b/B(a,b)$; <code>4C41</code>–<code>4C60</code> compares $x$ with $(a+1)/(a+b+2)$
+to select direct or reflected evaluation. <code>4CA3</code> uses a modified Lentz
+fraction. With $s=a+2m$, the two numerators per iteration are</p>
+<p>$$
+\frac{m(b-m)x}{(s-1)s},\qquad -\frac{(a+m)(a+b+m)x}{s(s+1)}.
+$$</p>
+<p><code>4D53</code> forms the ratios, <code>4D7D</code>–<code>4D98</code> updates the reciprocal and direct
+factors, and <code>4D9B</code> multiplies the running fraction. <code>4A14</code> clamps exponents
+below <code>1Dh</code> to $10^{-99}$. The second factor at <code>4D1D</code> ends the loop when
+its distance from one is below <code>3e-7</code> (<code>79h</code> exponent and <code>30h</code> mantissa
+threshold) or zero. <code>4D43</code>–<code>4D48</code> also stops at a three-digit iteration count.
+These recurrences resemble the incomplete-function routines in <em>Numerical
+Recipes</em>; similarity does not establish derivation. The executable model
+uses host logs and gamma for the scale, not an exact TI arithmetic emulator.</p>
+<h3 id="inverse-students-t-confirmed"><a class="header" href="#inverse-students-t-confirmed">Inverse Student’s t [confirmed]</a></h3>
+<p><code>62CD</code> prepares $q=1-p$ and the degrees of freedom. For interior probabilities,
+<code>62F4</code> calls <code>50EE</code>, which seeds $t$ with the normal upper quantile of $q$.
+<code>50FB</code> computes the t density and <code>5105</code> the upper tail. For positive $t$
+the latter is half the regularized beta at $x=\nu/(\nu+t^2)$ with parameters
+$\nu/2,1/2$; <code>480B</code> complements for negative $t$. The Newton update is</p>
+<p>$$
+\Delta=(Q_\nu(t)-q)/f_\nu(t),\qquad t\gets t+\Delta.
+$$</p>
+<p><code>5117</code>–<code>5122</code> tests the correction <strong>before</strong> addition. Zero or magnitude
+below <code>1e-8</code> returns the previous iterate via <code>512B</code>. <code>50F4</code> loads <code>19h</code>
+(25 attempts). For <code>invT(.75,10)</code>, the observed iterates are <code>.67448974945029</code>,
+<code>.69958333672249</code>, <code>.69981204212172</code>, <code>.69981206131250</code>. The fourth correction
+is about <code>6.02e-13</code> and is discarded. The first two beta factors are
+<code>.99959444241654</code> and <code>1.0000002320345</code>. The tests compare every second-half
+beta factor and every Newton correction with the independent floating-point
+model, not only the final displayed quantile.</p>
 <hr>
 <h2 id="stat-tests-engine-on-page-3a-confirmed"><a class="header" href="#stat-tests-engine-on-page-3a-confirmed">STAT-TESTS engine on page 3A [confirmed]</a></h2>
 <p>The inferential-statistics commands execute in their own engine on page <code>3A</code>, sharing the bank
@@ -700,10 +817,10 @@ Regression also produces the fitted equation, <code>RegEQ</code>.</p>
 coefficient of determination from the following column-weighted pass, stored through IDs
 <code>0x35</code>/<code>0x36</code> at <code>0x8C05</code>/<code>0x8C0E</code>. See the annotated <code>3A:6845</code>–<code>3A:6891</code>
 listing under <a href="#regression-solver-confirmed">Regression solver</a>. [confirmed]</li>
-<li><strong>DISTR numerical cores.</strong> The interactive <code>normalcdf(</code> trace visits
-MathPrint UI routines, but its numerical evaluator has not been isolated.
-The normal-tail coefficients on page <code>3A</code> are decoded; the complete
-DISTR caller graph and algorithms remain open.</li>
+<li><strong>DISTR numerical cores.</strong> The scalar menu dispatch, normal quantile,
+inverse t and shared special functions are mapped above. Remaining work:
+list-valued calls, extreme-tail errors, the beta reflection equality case,
+and exact reproduction of the final stored digits across all families.</li>
 <li><strong>STAT-TESTS</strong> (Z/T/χ²/F/ANOVA) fill <code>PStat…SStat</code>/<code>anovaf_vars</code> from their own engine on
 page <code>3A</code>. A pinned <code>TStat</code> store, the normal-tail coefficient table, and
 the UI descriptor area provide separate anchors. See

@@ -38,7 +38,7 @@
             const path_to_root = "";
             const default_light_theme = "navy";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-aa86a983.js";
+            window.path_to_searchindex_js = "searchindex-2b563d2b.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-dfcf5070.js"></script>
@@ -186,14 +186,14 @@ emulator. The <a href="#physical-hardware-work">hardware questions</a> need meas
 from identified calculators. Each link leads to the evidence for that subsystem.</p>
 <h2 id="static-analysis-work"><a class="header" href="#static-analysis-work">Static-analysis work</a></h2>
 <h3 id="floating-point-table-semantics"><a class="header" href="#floating-point-table-semantics">Floating-point table semantics</a></h3>
-<p>What function do the eight rows at <code>02:7201</code> represent? Derive the relation
-between the signed steps, the product from <code>02:7281</code>, and the final sine and
-cosine. Check the residual and both coordinates, not just the display value.
+<p>Bound the error in the decimal rotations. Test degree conversion, tangent
+poles and large hyperbolic arguments. Does double rounding explain how TI
+generated the exceptional gain at <code>02:7299</code>?
 See <a href="floating-point.html">Floating point</a>.</p>
 <h3 id="numerical-calculus-and-finance"><a class="header" href="#numerical-calculus-and-finance">Numerical calculus and finance</a></h3>
-<p>Identify the integration rule behind <code>4A83h</code> → <code>07:6365</code>. Which intervals does
-it refine, and when does it report an error? Recover the root solver’s update
-and stopping rules. Trace finance commands from their callers rather than
+<p>Test allocation failure and extreme exponents in the Gauss–Kronrod queue.
+How does the solver obtain a bracket and recover from undefined samples?
+Trace finance commands from their callers rather than
 assigning unidentified code on pages <code>33</code> and <code>3A</code> by proximity.
 See <a href="sub-solver-numeric.html">Solver and numerical methods</a>.</p>
 <h3 id="graph-raster-details"><a class="header" href="#graph-raster-details">Graph raster details</a></h3>
@@ -205,13 +205,12 @@ segments with the <a href="sub-graphing.html#evidence-summary-and-open-items">de
 selected equations and the graph mode.</li>
 </ul>
 <h3 id="table-evaluation"><a class="header" href="#table-evaluation">TABLE evaluation</a></h3>
-<p>Trace the seven-row loop at <code>05:6205</code> with nonadjacent equations selected.
-How does it choose an equation, compute X and evaluate the cell? Compare
-parser errors in automatic and Ask modes. Test <code>TblRng</code> directly rather than
+<p>Follow the list branch at <code>35:7DDB</code> and compare parser errors in automatic
+and Ask modes. Test <code>TblRng</code> directly rather than
 inferring its behavior from nearby comparisons. See <a href="sub-table-yvars.html">TABLE and Y-variables</a>.</p>
 <h3 id="statistics-command-families"><a class="header" href="#statistics-command-families">Statistics command families</a></h3>
-<p>Follow execution from the page-<code>38</code> parser into page <code>3A</code>. Identify the
-DISTR algorithms, map the <code>3A:7DF4</code> pointers to test-menu entries and find
+<p>Recover discrete probability recurrences and test distribution endpoints.
+Map the <code>3A:7DF4</code> pointers to test-menu entries and find
 which tests store <code>TStat</code> at <code>3A:54D7</code>. Check candidate <code>PStat</code>–<code>SStat</code>
 references against instruction boundaries and callers. Page <code>39</code> visits
 while entering an expression may only draw it. See <a href="sub-statistics.html#remaining-questions">Statistics</a>.</p>

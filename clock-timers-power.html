@@ -38,7 +38,7 @@
             const path_to_root = "";
             const default_light_theme = "navy";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-aa86a983.js";
+            window.path_to_searchindex_js = "searchindex-2b563d2b.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-dfcf5070.js"></script>
@@ -459,6 +459,48 @@ counter read rescales that rounded remainder against a separately rounded
 256-count duration. It consequently reads <code>1 0 1 0 1 0 1 1</code> immediately
 after those eight starts. This readback pattern is a TilEm quantization effect,
 not a physical counter claim. [standard]</p>
+<h3 id="where-the-divisor-tables-came-from"><a class="header" href="#where-the-divisor-tables-came-from">Where the divisor tables came from</a></h3>
+<p><strong>Historically documented.</strong> Dan Englender’s <a href="https://wikiti.brandonw.net/index.php?oldid=1883">first timer page, revision
+1883</a> (2005-07-11) gives
+measured frequencies rather than ideal divisors. It reports <code>990.72 Hz</code> for
+<code>41h</code>, <code>32706.56 Hz</code> for <code>44h</code> and <code>2042.88 Hz</code> for <code>45h</code>. Two ways to
+normalize out a common clock error give <code>32706.56/990.72 = 33.013</code> and
+<code>16 × 2042.88/990.72 = 32.992</code>. Both favor <strong>33</strong> over 32. They are two
+ratios from one report, not independent experiments. No count window, raw
+trace or ASIC revision accompanies them. The much coarser <code>97.28 Hz</code> and
+rough <code>10 Hz</code> do not resolve 327 versus 328 or 3276 versus 3277.</p>
+<p><a href="https://wikiti.brandonw.net/index.php?oldid=3810">Jim e’s revision 3810</a>
+(2005-08-09) instead lists <code>933 Hz</code>; <a href="https://wikiti.brandonw.net/index.php?oldid=5959">revision 5959</a>
+(2007-06-27, “updated frequencies”) introduces the explicit <code>33,328,3277</code>
+ratios without a measurement record. The original report is stronger evidence
+for <code>41h</code> than counting emulators that reproduce the later table.</p>
+<p><strong>Counter versus clock.</strong> Fghsgh attributes <a href="https://wikiti.brandonw.net/index.php?oldid=11677">revision 11677</a>
+(2020-03-15) to personal experiments. It describes an initial counter byte of
+zero as 256 and no intervening zero on an acknowledged reload. <a href="https://wikiti.brandonw.net/index.php?oldid=11803">Revision
+11803</a> (2021-06-16) adds
+the non-looping restart caveat. These observations concern the counter after
+division, not how many crystal edges generate one decrement.</p>
+<p><strong>Prescaler provenance.</strong> <a href="https://wikiti.brandonw.net/index.php?oldid=10045">Revision 10045</a>
+(KermMartian, 2013-03-17) discusses CPU-speed compensation for LCD delay.
+Dr. D’nar added mode 3, divisor <code>field+1</code> and the speed-zero exception on
+<a href="https://wikiti.brandonw.net/index.php?oldid=11648">port 2F</a> at 23:30:19 UTC
+on 2020-03-03, then linked it from <a href="https://wikiti.brandonw.net/index.php?oldid=11649">port 30</a>
+84 seconds later. These are one assertion, not two independent sources.
+Neither edit supplies the test program. Both earlier emulator code and the
+LCD-only documentation predate the timer claim; this explains a possible
+omission, not an emulator author’s intent.</p>
+<p>Following the <a href="https://www.cemetech.net/forum/viewtopic.php?t=21171">Cemetech discussion</a>,
+compare BrandonW’s <a href="https://brandonw.net/calculators/OS2/browser/trunk/page00/boot.asm?rev=69#L266">OS2 <code>boot.asm</code>, revision 69</a>
+(2009-11-09, lines 266–274). All three crystal interrupt branches write zero
+to <code>31h</code>, <code>34h</code>, <code>37h</code> and return. The source explicitly disclaims timer use.
+It documents acknowledgement practice, not rate calibration.</p>
+<p>To retrieve the historical texts and edit summaries, substitute <code>30</code>, <code>2F</code>
+or <code>21</code> and repeat with the <code>Talk:</code> prefix. The API returned 11, 11 and 20
+article revisions respectively and no talk pages for <code>30</code> or <code>2F</code>.</p>
+<pre><code class="language-sh">curl -Gs https://wikiti.brandonw.net/api.php --data action=query --data format=json \
+  --data prop=revisions --data titles=83Plus:Ports:30 --data rvlimit=max \
+  --data-urlencode 'rvprop=ids|timestamp|user|comment|content'
+</code></pre>
 <h3 id="mode-completion-and-acknowledgement"><a class="header" href="#mode-completion-and-acknowledgement">Mode, completion, and acknowledgement</a></h3>
 <div class="table-wrapper">
 <table>
@@ -554,7 +596,7 @@ expiry-status edges remain [hypothesis].</p>
 </div>
 <p><code>_InitTimer</code> sets only initialized. <code>_KillTimer</code> writes zero to ports <code>0x30</code> and <code>0x31</code>, then clears all seven bytes. <code>_StopTimer</code> stops those ports and clears running, but preserves finished, auto-restart, the saved duration, and the expiry count. [confirmed]</p>
 <h3 id="duration-encoding-and-hardware-programming"><a class="header" href="#duration-encoding-and-hardware-programming">Duration encoding and hardware programming</a></h3>
-<p><code>_StartTimer</code> selects source <code>0x41</code>, whose tick period is $33/32768$ seconds, and mode <code>0x02</code>, which requests an interrupt without hardware looping. <code>timer_program_next_chunk</code> at <code>33:5EF3</code> programs counter <code>0x32</code> in chunks. [confirmed]</p>
+<p><code>_StartTimer</code> selects source <code>0x41</code> and mode <code>0x02</code>, which requests an interrupt without hardware looping. The documented source period is $33/32768$ seconds [standard]. <code>timer_program_next_chunk</code> at <code>33:5EF3</code> programs counter <code>0x32</code> in chunks. [confirmed]</p>
 <p>For input <code>DE</code>, the high byte <code>D</code> counts full chunks of 255 and the low byte <code>E</code> supplies the final chunk. The total hardware count is therefore [confirmed]</p>
 <p>$$
 N = 255D + E
@@ -768,6 +810,17 @@ The binary SHA-256 is
 <code>fa665079fac1ace807930be8a3836385f6821ee9994c6454039b8ca85bb75d77</code>.
 [standard]</p>
 <h3 id="wabbitemu-timer-and-rtc-policy"><a class="header" href="#wabbitemu-timer-and-rtc-policy">Wabbitemu timer and RTC policy</a></h3>
+<p>The <a href="https://github.com/sputt/wabbitemu/blob/d32c7c934d/hardware/83psehw.c#L683-L696">2010-05-16 source</a>
+already has the shorter divisors. Lines 778–779 compare <code>lastTicks + divisor</code>
+<strong>strictly below</strong> the current tick and advance the timestamp by the divisor,
+not by the observed interval. <a href="https://github.com/sputt/wabbitemu/commit/c9704e9d6a">The 2011 timer fix</a>
+changes handling of elapsed time and timer ports; the <a href="https://github.com/sputt/wabbitemu/blob/48c2dc0/hardware/83psehw.c#L908-L909">pinned implementation</a>
+still uses the strict comparison. With integer ticks, initial timestamp zero
+and service every tick, decrement $n$ first becomes eligible at $nD+1$.
+For <code>41h</code>, ticks 33, 65, 97 distinguish a <strong>one-time</strong> offset from a repeating
+33-tick period (33, 66, 99). A single first-decrement observation cannot
+distinguish them. This is a source-derived scheduling prediction, not an ASIC
+measurement.</p>
 <p>Wabbitemu stops a programmable timer and clears its pending interrupt generation on a source write. It decodes the crystal-family divisors as <code>3</code>, <code>32</code>, <code>327</code>, <code>3276</code>, <code>1</code>, <code>16</code>, <code>256</code>, and <code>4096</code>; the three near-decimal divisors therefore differ from both the published table and TilEm. Its <code>0x80</code> and <code>0xC0</code> families both use the divided-CPU decode and ignore port <code>0x2F</code>. [standard]</p>
 <p>Wabbitemu’s low-level <code>CPU_reset</code> and frontend <code>calc_reset</code> do not reset the
 timer context, delay registers, standard interrupt controller, programmable

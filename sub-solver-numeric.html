@@ -38,7 +38,7 @@
             const path_to_root = "";
             const default_light_theme = "navy";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-aa86a983.js";
+            window.path_to_searchindex_js = "searchindex-2b563d2b.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-dfcf5070.js"></script>
@@ -184,8 +184,8 @@
 <p>The mapped numeric paths implement root finding, numerical differentiation,
 and integration. Root and derivative callbacks repeatedly evaluate a stored
 expression through the <a href="sub-calculation.html">calculation engine</a> and
-the <a href="sub-tibasic.html">TI-BASIC interpreter</a>. Finance-command bodies and the
-complete integration callback path remain open here.</p>
+the <a href="sub-tibasic.html">TI-BASIC interpreter</a>. The bracketed root loop uses
+safeguarded secant steps; integration uses an embedded 7/15 rule.</p>
 <p>Raw opcode checks supply banked-page evidence where Ghidra does not recover a
 complete function body.</p>
 <h2 id="solver-errors-confirmed"><a class="header" href="#solver-errors-confirmed">Solver errors [confirmed]</a></h2>
@@ -255,11 +255,46 @@ singularities inside the bracket without aborting. [confirmed]</p>
 <p>The sign test <code>39:463A</code> reads <code>OP1.value.type</code> (<code>8478</code>) and <code>OP2.value.type</code> (<code>8483</code>), masks <code>0x80</code>
 and XORs them: Z = same sign, NZ = opposite sign — the bracket sign-change predicate. [confirmed]</p>
 <h3 id="iteration-loop-confirmed"><a class="header" href="#iteration-loop-confirmed">Iteration loop [confirmed]</a></h3>
-<p>The page-<code>39</code> root engine combines bracket/sign checks, half-width
-calculations, and interpolation steps. The midpoint calculation uses
-<code>_InvSub</code> followed by <code>_TimesPt5</code> at <code>39:443C</code>/<code>39:443F</code>.
-The sign helper at <code>39:463A</code> saves work values, then compares the sign
-bits of OP1 and OP2 at <code>39:4640</code>–<code>39:464B</code>.</p>
+<p>The <strong>bracketed</strong> path matches the safeguarded secant iteration of
+<a href="https://www.netlib.org/slatec/src/dfzero.f">SLATEC DFZERO, labels 2–9</a>
+(Shampine and Watts, Sandia report SC-TM-70-631, September 1970; source
+revision 1992-05-01). The four-step reduction check, factor eight, sign
+normalization, minimum step, midpoint fallback and evaluation limit agree
+as a sequence. This is an algorithm comparison, not evidence that TI copied
+that source. TI also has unbracketed search and undefined-sample recovery.</p>
+<p>Using DFZERO’s notation, the nine-byte FPS slots relative to <code>(9302h)</code> are
+<code>1:a</code>, <code>2:initial maximum residual magnitude</code>, <code>3:reference width</code>, <code>4:f(c)</code>,
+<code>5:f(b)</code>, <code>6:c</code>, <code>7:b</code>, <code>8:half-width</code>, <code>9:f(a)</code>. Here <code>b</code> is the current
+best estimate, <code>c</code> the other bracket endpoint, <code>a</code> the previous estimate.
+The helper at <code>39:473D</code> loads <code>b,c</code> into OP1,OP2. <code>39:4730</code> saves <code>b,f(b)</code>
+as <code>a,f(a)</code> and <code>39:47AE</code> copies that pair to <code>c,f(c)</code>. The old equation-display
+labels on those helpers did not describe their use in the solver.</p>
+<ol>
+<li><code>39:43EC</code>–<code>4410</code> initializes the reference width to $|b-c|$ and saves
+the larger absolute residual. At <code>4413</code>, <code>4798</code> interchanges the endpoints
+if $|f(c)|&lt;|f(b)|$, retaining the old best as <code>a</code>. <code>443C</code>–<code>4442</code> stores
+$h=(c-b)/2$, <strong>not</strong> the midpoint. <code>445D</code>–<code>4463</code> accepts a zero residual.</li>
+<li><code>476A</code> computes $T=10^{-13}|b|$ for nonzero <code>b</code>, otherwise <code>1e-99</code>.
+At <code>446F</code>–<code>4472</code>, $|h|\le T$ enters the exit checks at <code>4608</code>: require
+opposite endpoint signs and reject a residual larger than the initial
+maximum as <code>SINGULARTY</code> (<code>4616</code>). The separate <code>467D</code> check belongs to
+the earlier search, not this exit.</li>
+<li><code>4482</code>–<code>44B6</code> forms $Q=f(a)-f(b)$ in OP6 and $P=(b-a)f(b)$ in OP5,
+negating <strong>both</strong> if $P&lt;0$. <code>44B9</code> saves the current pair. After four
+steps since the last reset, <code>44CB</code>–<code>44DA</code> forces bisection if
+$8|h|$ is at least the reference width. Otherwise <code>44DC</code>–<code>44E9</code> resets
+the count and replaces the reference with $|h|$. A forced bisection does
+not itself reset the count.</li>
+<li><code>44EC</code>–<code>4509</code> chooses a signed minimum step toward <code>c</code> when
+$P\le |QT|$. On the ordinary bracketed path <code>4511</code>–<code>4542</code> compares
+$hQ$ with $P$. If $P\ge hQ$, <code>4547</code>–<code>4551</code> averages the endpoints;
+otherwise <code>4553</code>–<code>4568</code> takes $b+P/Q$. Comparing products before division
+avoids dividing by a small denominator on a rejected step.</li>
+<li><code>4569</code> saves the trial; <code>4581</code> calls the evaluator. On ordinary success
+<code>45DD</code> saves its residual. <code>45FC</code>–<code>4605</code> replaces <code>c</code> with <code>a</code> when the
+new residual has the same sign as <code>f(c)</code>. Carry at <code>4589</code> instead enters
+the separate retry path.</li>
+</ol>
 <p>Two iteration checks compare a 16-bit counter with <code>01F3h</code> (499).
 At <code>39:4479</code>–<code>39:447F</code>, <code>499-DE</code> branches to ITERATIONS on
 borrow. At <code>39:458B</code>–<code>39:4591</code>, <code>HL-499</code> takes the retry path
@@ -271,16 +306,32 @@ only below the threshold. These are distinct control states; an 8-bit
 The latter is multiplied into an operand at <code>39:4673</code>–<code>39:4676</code>
 before the magnitude comparison at <code>39:467D</code>. It therefore does not
 establish a universal absolute stopping rule <code>|b-a| &lt; 1e-13</code>.</p>
-<p>The macro <code>tools/macros/solver-sqrt2.macro</code> exercises the Equation Solver
-on <code>X²−2=0</code>. The recorded observation is convergence to
-<code>1.4142135623731</code> with a zero displayed residual. The retained notes
-count 808 visits to <code>39:4413</code> and 834 to <code>38:5AB3</code>; these
-whole-run counts are not one invocation’s bounded iteration count.
-A reduced trace separating solver calls and counter states is still needed.</p>
-<p>The complete recurrence, interpolation acceptance conditions, and convergence
-predicate remain [hypothesis]. Half-width arithmetic and a few comparison
-sites do not by themselves identify a particular Illinois or regula-falsi
-variant.</p>
+<p><strong>Emulator observed.</strong> From reset, <code>MATH</code>, up, Enter, <code>X²−2</code>, Enter,
+ALPHA, Enter produces one <code>43EC</code> initialization, 73 <code>4692</code> evaluations
+including the search, seven <code>4413</code> entries and <strong>six</strong> new bracketed trials.
+The last two search arguments are <code>.8388608</code> and <code>1.6777216</code>. DE at <code>4479</code>
+runs from zero through five. The earlier whole-run count of 808 visits is
+not the count for this invocation.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Equation</th><th style="text-align: right">New trials</th><th style="text-align: right">Bisections</th><th>Final OP1 estimate</th></tr>
+</thead>
+<tbody>
+<tr><td><code>X²−2</code></td><td style="text-align: right">6</td><td style="text-align: right">0</td><td><code>1.4142135623731</code></td></tr>
+<tr><td><code>X^3−2</code></td><td style="text-align: right">7</td><td style="text-align: right">0</td><td><code>1.2599210498949</code></td></tr>
+<tr><td><code>X^8−2</code></td><td style="text-align: right">10</td><td style="text-align: right">2</td><td><code>1.0905077326653</code></td></tr>
+<tr><td><code>X^10−2</code></td><td style="text-align: right">10</td><td style="text-align: right">2</td><td><code>1.0717734625363</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>The <a href="https://github.com/siraben/ti84p-re/blob/main/tools/ti84re/rom/solver.py">bracketed model</a>
+reproduces every <code>443C</code> endpoint pair before a trial and all 33 <code>4569</code> and
+<code>4581</code> arguments. For the tenth power, trial two rejects extrapolation
+and trial four fails the width-reduction test. Plain 14-digit subtraction
+predicts a spurious extra trial for powers 3, 8 and 10. Applying the
+<code>ram:234A</code> cancellation rule to the function value removes it. These cases
+terminate at zero residual; they do not exercise every narrow-bracket exit.</p>
 <p><code>left-rt</code> shown on the Solver screen is the final residual <code>f(root)</code> (the
 <code>left-side − right-side</code> value the evaluator computed). [standard]</p>
 <hr>
@@ -315,8 +366,116 @@ Bcall ID <code>4A83h</code> has table bytes <code>65 63 07</code>, so the callee
 <p>That body checks the nesting flag at <code>07:6365</code>, prepares FP work
 storage, sets the flag at <code>07:63D3</code>, and installs its error handler
 at <code>07:63D7</code>. Its loop can reach <code>_ErrTolTooSmall</code> through
-<code>07:6412</code>. The complete quadrature rule and all refinement/error
-paths have not been decoded here.</p>
+<code>07:6412</code>. It uses <strong>Gauss 7 / Kronrod 15</strong>. The 19 entries are ordinary
+nine-byte real values with 14 packed mantissa digits, not extended OP slots.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Page 07</th><th style="text-align: right">Entries</th><th>Access</th></tr>
+</thead>
+<tbody>
+<tr><td><code>667C</code>–<code>66C3</code></td><td style="text-align: right">8</td><td>Kronrod weights, center first, then increasing distance</td></tr>
+<tr><td><code>66C4</code>–<code>6702</code></td><td style="text-align: right">7</td><td>Positive abscissae, addressed as <code>66BB + 9*i</code> for <code>i=1…7</code></td></tr>
+<tr><td><code>6703</code>–<code>6726</code></td><td style="text-align: right">4</td><td>Gauss weights, center then pairs 2, 4 and 6</td></tr>
+</tbody>
+</table>
+</div>
+<p>The <a href="https://github.com/siraben/ti84p-re/blob/main/tools/ti84re/rom/gauss_kronrod.py">executable table and model</a>
+use decimal values. The symmetric moments agree with the integral of each
+monomial through degrees 13 and 23 respectively within <code>3e-14</code>; degrees 14
+and 24 miss by about <code>1.85e-4</code> and <code>5.73e-9</code>. The nodes and weights correspond
+to <a href="https://www.netlib.org/quadpack/dqk15.f">QUADPACK DQK15</a>, but evaluation
+order and error processing differ. This identifies the rule, not code ancestry.</p>
+<h4 id="one-panel-confirmed"><a class="header" href="#one-panel-confirmed">One panel [confirmed]</a></h4>
+<p>For original lower bound $a$, division count $N$, signed half-width
+$h=(b-a)/(2N)$ and zero-based panel $j$, the center is $c=a+(2j+1)h$.
+The <code>07:6642</code> boundary receives each argument in <code>OP1</code>. <code>07:6649</code> loads
+<code>HL=8483h</code> in the variable setup, and <code>07:6656</code> calls <code>ram:391B</code> with
+<code>982Ah</code> saved. It is not an archive worker.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Address</th><th>Decoded operations</th></tr>
+</thead>
+<tbody>
+<tr><td><code>07:6583</code>–<code>65B2</code></td><td>Save state, double the index, add one, multiply by half-width and add the origin. Evaluate the center once and seed both weighted sums.</td></tr>
+<tr><td><code>07:65B5</code>–<code>65DA</code></td><td>For each positive node in increasing order, evaluate <code>c+h*x</code> first and <code>c-h*x</code> second. Add the two results.</td></tr>
+<tr><td><code>07:65DB</code>–<code>6601</code></td><td>Save the pair sum, weight it for K, then <code>SRL A</code> skips G on odd indices. Even indices reuse the pair without reevaluation.</td></tr>
+<tr><td><code>07:6603</code>–<code>6621</code></td><td>Multiply each sum by signed <code>h</code>. At <code>661E</code>, <code>OP1=G</code>, <code>OP2=K</code>. <code>_FPSub</code> computes <strong>signed</strong> <code>G-K</code>.</td></tr>
+<tr><td><code>07:6624</code>–<code>6641</code></td><td>Add K to the running integral, increment the word at <code>84B4h</code> and add the signed difference to the running error.</td></tr>
+</tbody>
+</table>
+</div>
+<p>The error is not the sum of absolute local differences or DQK15’s rescaled
+absolute estimate. <code>_FPSub</code> enters <code>ram:2297</code>; before left normalization,
+<code>ram:234A</code>–<code>235A</code> tests six whole bytes and the high nibble of the seventh.
+If those 13 aligned digits vanish, the ordinary path returns zero. For
+<code>X²</code> on <code>[1,2]</code>, <code>661E</code> has <code>2.3333333333333</code> and <code>2.3333333333334</code>;
+<code>6621</code> has zero. The returned estimate is K. [confirmed]</p>
+<h4 id="refinement-and-termination"><a class="header" href="#refinement-and-termination">Refinement and termination</a></h4>
+<p><code>07:6736</code>–<code>674D</code> takes the larger of the supplied tolerance and
+$10^{-12}|K_{\rm total}|$ (<code>74h</code> biased exponent). <code>07:63FE</code>–<code>6401</code>
+accepts if this is at least the magnitude of the accumulated signed error.
+The test runs after each split, not just after a complete level. [confirmed]</p>
+<p><code>84AFh</code> counts queued panels, <code>84B1h</code> those left at the current level.
+At a level change <code>07:641C</code>–<code>643B</code> copies the count, doubles $N$ and
+recomputes $h$. <code>07:6499</code>–<code>64C3</code> removes the parent’s contributions and
+decrements both counts. <code>07:64C4</code>–<code>64D6</code> evaluates children <code>2*j</code> and
+<code>2*j+1</code> from scratch. <code>07:64E6</code>–<code>6543</code> retains each child only if its
+absolute difference exceeds the local target. A queued record occupies
+<code>1Bh</code> bytes (K, signed difference, index); <code>07:677A</code> moves existing records
+with <code>LDDR</code>. This is level-ordered bisection, not recursion or a largest-error
+priority queue. [confirmed]</p>
+<p><strong>Local budget.</strong> Let $T$ be the global threshold, $E$ the total
+signed difference, $P$ the sum still queued, $Q$ the queue length and $R$
+the current-level remainder. The model reads <code>07:6457</code>–<code>6496</code> as
+$\max(T/N,(T-|E-P|)/(Q+R))$. For <code>X^32</code> over <code>[-1,1]</code>, <code>6496</code> receives
+<code>5e-6</code>, <code>2.5e-6</code>, <code>4.623057312735e-6</code>. The peaked case below distinguishes
+$Q+R$ from $2R$: at the third <code>6481</code>, <code>84AFh=2</code>, <code>84B1h=1</code>, OP1 is
+<code>9.9999999581e-6</code> and OP2 is <strong>3</strong>. <code>6496</code> gives <code>3.3333333193667e-6</code>.
+The lower bound uses <code>T/N</code>, not the panel half-width. [confirmed]</p>
+<p><code>07:6730</code> sets bit 0 of <code>84B3h</code>, suppressing new queue entries. The guards
+include <code>visits + 2*queued &gt;= 255</code> at <code>6546</code>–<code>6555</code>, a half-width exponent
+gap of 12 at <code>6449</code>–<code>6454</code>, and a failed 27-byte allocation at <code>651C</code>–<code>6529</code>.
+<code>642C</code> compares the <strong>packed first mantissa byte</strong> of doubled $N$ with <code>35h</code>,
+not the recursion depth with 53. With no work left, <code>640B</code>–<code>6412</code> distinguish
+the allocation flag at <code>84B7h</code> from tolerance failure. [confirmed]</p>
+<p><strong>Emulator observed, canonical retail 2.55MP.</strong> The
+<a href="https://github.com/siraben/ti84p-re/blob/main/tools/notes/dynamic-tracing.md#numeric-register-traces-os-255mp">direct-core tests</a>
+compare every callback argument for the first eight cases below. The model
+rounds Decimal operations to 14 digits, half up. A discontinuity exposes the
+importance of alignment before rounding: callback 375 subtracts
+<code>.00024205453396504</code> from <code>.100341796875</code>. Truncating the aligned offset
+to the 16-digit working scale before subtraction gives <code>.10009974234104</code>
+like the ROM; a single Decimal subtraction gives <code>.10009974234103</code>.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Input</th><th>Observation</th></tr>
+</thead>
+<tbody>
+<tr><td><code>X²</code>, <code>[1,2]</code></td><td>15 evaluations, center <code>1.5</code> first</td></tr>
+<tr><td><code>X²</code>, <code>[1,-1]</code></td><td>15 evaluations, center then negative node first; result <code>-.66666666666667</code></td></tr>
+<tr><td><code>X^32</code>, <code>[-1,1]</code></td><td>105 evaluations; centers <code>0,-.5,.5,-.75,-.25,.25,.75</code>; result <code>.060606060606062</code></td></tr>
+<tr><td><code>sin(100X)</code>, <code>[0,1]</code>, radians</td><td>375 evaluations, 25 panels, one still queued at acceptance; result <code>.0013768112771500</code></td></tr>
+<tr><td><code>X²</code>, <code>[1,1]</code></td><td>15 callbacks at 1, zero integral; no empty-interval shortcut</td></tr>
+<tr><td><code>X&gt;.1</code>, <code>[-1,1]</code></td><td>29 panels, <code>.90000418269756</code></td></tr>
+<tr><td><code>1/(1+10000X²)</code>, <code>[-1,1]</code></td><td>Nine panels, <code>.031134756985969</code></td></tr>
+<tr><td><code>X^1000</code>, <code>[-1,1]</code></td><td>One panel, nine zero integrand returns, <code>.0000086040852157114</code></td></tr>
+<tr><td><code>X^1000</code>, <code>[1,2]</code></td><td>First callback at <code>1.5</code>, handler <code>6669</code> with <code>A=81h</code> (overflow)</td></tr>
+<tr><td><code>ln(X)</code>, <code>[-2,-1]</code></td><td>First callback at <code>-1.5</code>, handler <code>6669</code> with <code>A=87h</code> (nonreal)</td></tr>
+<tr><td><code>1/X</code>, <code>[-1,1]</code></td><td>First callback at zero, then handler <code>6669</code>; no subdivision around the pole</td></tr>
+<tr><td><code>1/X</code>, <code>[0,1]</code></td><td>No endpoint sample. After 73 panels the exponent-gap guard has stopped further queuing; <code>6412</code> then <code>6669</code>.</td></tr>
+</tbody>
+</table>
+</div>
+<p><code>X^1000</code> demonstrates that tolerance bounds an <strong>estimate</strong>, not actual
+error. Both rules miss the endpoint peaks. The largest sampled magnitude is
+<code>.99145537112081</code>; the absolute difference is below <code>1e-5</code>, yet the exact
+integral is $2/1001$ and the absolute error exceeds <code>.0019</code>. Eight nonzero
+arguments produce zero results in addition to the center zero.</p>
+<p>The allocation failure and complete caught-error semantics remain unverified. The visit guard is a queue budget, not evidence of a hard
+255-call integrand limit.</p>
 <p>The labels <code>fnint_body</code> at <code>33:4D00</code> and <code>nderiv_body</code> at
 <code>33:4C80</code> do not establish those functions’ identities. Neither is
 the callee selected by the dispatch above. In particular, the absence of
@@ -386,8 +545,8 @@ do not dispatch these numerical functions.</p>
 <p>The token widths and caller-to-body mappings above come from ROM bytes and the
 SDK token definitions. The centered derivative formula and default step are
 decoded, as are the integration entry/default tolerance and root error filter.</p>
-<p>Remaining work includes a complete integration-rule decode, root convergence
-and per-invocation counter traces, finance-command caller mapping, and each
+<p>Remaining work includes integration queue and memory limits, root bracket
+acquisition and undefined-value retries, finance-command caller mapping, and each
 function’s variable restoration after non-local errors. Five-byte natural-loop
 OPS records belong to page <code>38</code>, as documented in
 <a href="sub-tibasic.html">TI-BASIC execution</a>; they are not established by the

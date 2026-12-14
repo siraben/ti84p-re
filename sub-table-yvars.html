@@ -38,7 +38,7 @@
             const path_to_root = "";
             const default_light_theme = "navy";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-aa86a983.js";
+            window.path_to_searchindex_js = "searchindex-2b563d2b.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-dfcf5070.js"></script>
@@ -320,8 +320,24 @@ The values also match the
 </div>
 <p>The helper behavior is [confirmed], but the bodies do not identify what every
 caller stores in the array. <code>_HEAP_SORT</code> does not discover selected equations.
-The builder and consumer for the TABLE editor’s selected-Y set remain
-[hypothesis].</p>
+The ordinary function-mode TABLE path instead builds a bit set. <code>05:69EA</code>
+calls <code>ram:34EF</code> → <code>04:621D</code> (selector 6). <code>04:6225</code> saves the FP-stack
+pointer at <code>980Ch</code>, clears OP1 and pushes it twice. The VAT walk starts with
+<code>HL=FE66h</code>, checks the equation type, then tests bit 5 at <code>04:6291</code>.
+<code>04:62B5</code>–<code>62D2</code> compares the high nibble of the name suffix against the
+current family and converts the low nibble to a one-based index. On this
+path <code>04:630D</code> branches back to <code>04:62DA</code>; <code>04:63BF</code> computes ten times the
+high nibble plus the low nibble without checking BCD validity (so <code>0Ah</code>
+stays ten). The calls at <code>04:62E1</code> and <code>04:63B0</code> both target <code>ram:2822</code>.
+It returns the <strong>address</strong> <code>base + (index &gt;&gt; 3)</code> in HL, the mask
+<code>1 &lt;&lt; (index &amp; 7)</code> in A and Z set if the bit was clear. <code>04:62E4</code>
+ORs this mask into the byte. [confirmed]</p>
+<p><code>05:6A57</code> calls <code>ram:34F5</code> → <code>04:638E</code> to advance by one (<code>04:6392</code>
+uses minus one). <code>04:63A6</code> rejects indices ≥ 11. <code>04:63AD</code>–<code>63B6</code> uses the
+same bit test, retrying empty positions. On a hit <code>ram:383D</code> → <code>36:7FD0</code>
+constructs the name; function mode uses <code>5E 10</code> plus index minus one and
+type <code>03</code>. <code>05:618D</code> restores the saved stack pointer. Other graph modes
+have additional branches, including a right shift for family <code>20h</code>.</p>
 <h3 id="resolving-and-evaluating-a-y-var-confirmed"><a class="header" href="#resolving-and-evaluating-a-y-var-confirmed">Resolving and evaluating a Y-var [confirmed]</a></h3>
 <p><code>_Find_Parse_Formula</code> (bcall ID <code>4AF2h</code>) begins at
 <code>38:758A</code> with <code>CALL 17A6h</code> followed by <code>CALL 12A1h</code>, then prepares parser
@@ -380,33 +396,42 @@ LD HL,CurTableRow
 CP (HL)
 RET
 </code></pre>
-<p>Automatic mode presents the sequence
-$X_k=\mathrm{TblMin}+k\cdot\mathrm{TblStep}$. [standard]
-The cache-address helper at <code>05:6359</code>–<code>05:6378</code> selects a
-band and multiplies a row index by nine. It does not establish whether the
-numeric sequence uses repeated addition or a fresh multiplication for every
-row. That arithmetic choice remains [hypothesis].</p>
+<p>Automatic mode computes $X_k=\mathrm{TblMin}+k\cdot\mathrm{TblStep}$ by a
+fresh multiplication, not repeated addition of the step. <code>05:5F11</code> loads
+<code>8622h</code> and keeps the index in OP4. After the first row, <code>05:5F25</code>–<code>5F2B</code>
+increments that index by one. <code>05:5F6A</code> loads <code>92BCh</code> into OP2, <code>05:5F70</code>
+calls <code>_FPMult</code> and <code>05:5F79</code>–<code>5F7F</code> adds the base at <code>862Bh</code> with <code>RST 30h</code>.
+<code>05:5F40</code> copies each result to band zero. The separate <code>05:6359</code>–<code>6378</code>
+calculation multiplies by nine for byte addressing. [confirmed]</p>
 <h3 id="per-row-evaluation-confirmed"><a class="header" href="#per-row-evaluation-confirmed">Per-row evaluation [confirmed]</a></h3>
-<p>For each visible row the recompute fills the cache:</p>
+<p>The fill is column-major. For each selected equation it scans the visible rows:</p>
 <ol>
 <li>Store the row’s X value in a cache slot and stage it through OP1/OP2. The
 running X remains in OP registers and FPS slots rather than passing through
 <code>_StoX</code> for each row.</li>
-<li>Evaluate each selected equation against the current X through the parser.
-The observed parser cluster includes <code>38:5B7B</code>, <code>38:5B10</code>, and the
-<code>_ParseInp</code> region. The exact evaluator call edge remains open. Bcall
-<code>4741h</code> is <code>_CPYO1TOES15</code> at <code>35:7C7C</code>, an expression-stack helper;
-its name and entry do not establish a parser dispatcher.</li>
+<li><code>05:6274</code> invokes bcall <code>4741h</code> → <code>35:7C7C</code>. Despite the include-file
+name <code>_CPYO1TOES15</code>, it jumps to <code>35:7D52</code>, checks the argument type,
+looks up the equation at <code>35:7D6A</code>, and selects the independent name
+(<code>58h</code> for X). The scalar path calls <code>ram:391B</code> at <code>35:7DB2</code> → <code>38:5992</code>,
+<strong>not</strong> the public <code>_ParseInp</code> entry <code>38:5987</code>. <code>35:7DB5</code> receives the
+parser result. Type 1 branches separately to <code>35:7DDB</code>, with a second
+<code>CALL 391Bh</code> at <code>35:7E01</code>. The deferred path also has <code>EF 41 47</code> at
+<code>05:641E</code>.</li>
 <li>Copy the nine-byte value from OP1 to the row’s cache slot. The display path formats it when drawing the cell.</li>
 </ol>
 <p>The fill setup at <code>05:6200</code> loads <code>B = 7</code> for the visible rows. Its loop at
 <code>05:6205</code> increments
 <code>CurTableRow</code> (<code>0x91DC</code>) on each iteration. It pushes a cleanup handler through
-<code>ram:27DA</code>, calls the evaluator once per selected equation, and stores results
-through <code>05:6284</code> and <code>05:629B</code>. A headless TilEm trace of <code>Y1=X²</code> with default
-TBLSET executes the <code>_ParseInp</code> region seven times, once per row. Between
-consecutive rows, execution passes through <code>parse_init</code> and <code>fps_alloc_to_9652</code>.
-The trace does not execute <code>_StoX</code> (<code>38:62A3</code>) during the fill. [confirmed]</p>
+<code>ram:27DA</code>. <code>05:627E</code>–<code>6284</code> protects the result in OP6 across cleanup.
+<code>05:629B</code> calls <code>05:645E</code>, which ends at the valid-bit and cache write path
+<code>05:62FD</code>–<code>6308</code>.</p>
+<p><strong>Emulator observed.</strong> With default TBLSET, <code>Y1=X²</code>, blank <code>Y2</code> and <code>Y3=X+1</code>,
+<code>04:63B5</code> skips an unset bit. <code>05:5F70</code> runs seven times. <code>05:6274</code> sees
+<code>0…6</code> twice. <code>35:7DB2</code> and <code>38:5992</code> each see seven <code>03 5E 10</code> names then
+seven <code>03 5E 12</code> names. <code>35:7DB5</code> and <code>05:6277</code> both return <code>0,1,4,9,16,25,36</code>
+then <code>1…7</code>. No <code>38:5987</code>, <code>38:62A3</code> (<code>_StoX</code>) or <code>35:7E01</code> hits occur.
+The <a href="https://github.com/siraben/ti84p-re/blob/main/tools/tests/rom/test_numerics.py">live test</a>
+replays identical key sequences with physical breakpoints per page.</p>
 <p>The cache-clearing preamble is <code>table_fill_cache_loop</code> (<code>05:5EE1</code>): it strides
 <code>table_value_cache.band[0]</code> at <code>0x91E2</code> in 9-byte (<code>TIFloat</code>) steps for seven
 value slots (<code>LD C,0x07</code>), keyed off the top-row index <code>0x91E0</code>. The <code>X</code>
@@ -535,8 +560,7 @@ bit set (the <code>=</code> is highlighted). The parser store path sets <code>re
 (<code>05:5DD7</code>):
 <ul>
 <li>seed running-X ← <code>TblMin</code> (<code>05:774B</code>),</li>
-<li>walk the selected equation set — here only <code>Y1</code>; the exact builder and
-iterator remain open,</li>
+<li>walk the selection bit set at <code>04:638E</code> — here only <code>Y1</code>,</li>
 <li>per row: stage the running-X through OP1/OP2, evaluate <code>Y1</code>’s tokens via
 the page <code>38</code> parser cluster → OP1 = <code>X²+1</code>, and store the numeric result in the row cache,</li>
 <li>advance to the next row (bound-checked at <code>05:65DC</code>; X = <code>TblStart + k·TblStep</code>) and repeat,</li>
@@ -596,7 +620,7 @@ RAM  84D9   iMathPtr4                          ; indexed-list base; contents dep
 38:758a  _Find_Parse_Formula              ; FindSym Y-var + parse its formula → OP1
 38:5987  _ParseInp                        ; parse/eval a formula against current X
 38:62a3  _StoX                            ; store OP1 → X system var (not on the fill path)
-35:7c7c  _CPYO1TOES15                    ; bcall 0x4741 expression-stack helper
+35:7c7c  _CPYO1TOES15                    ; bcall 0x4741, scalar parser call at 7DB2
 38:67ae  _RclX  / 38:67a4 _RclY / 38:626c _StoY
 33:5023  _GetVarVersion                    ; classify extended tokens by version tier
 
@@ -614,12 +638,8 @@ seed from TblMin, the cell-cache buffers, the scroll
 (<code>LDIR</code>/<code>LDDR</code>), and the text-grid paint loop: [confirmed] from byte
 disassembly; the dense Z80 bodies don’t fully reduce in the decompiler but the
 CALL/buffer structure is byte-pinned.</li>
-<li>The per-row driver at <code>05:6205</code> has a seven-row loop. The retained
-<code>Y1=X²</code> observation visits the page-<code>38</code> parser once per visible
-row, but the precise numeric call edge needs a reduced trace.
-<code>4741h</code> resolves to <code>_CPYO1TOES15</code>, not a named evaluator.
-The generic indexed-list helpers use the pointer in <code>iMathPtr4</code>;
-their bodies do not identify TABLE’s selected-equation representation.</li>
+<li>The seven-row loop at <code>05:6205</code> calls the prepared-state parser through
+<code>4741h</code> and <code>35:7DB2</code>. The sparse two-equation trace confirms column order.</li>
 <li>Y= selection bit (<code>0x20</code>) — flags byte <code>0x23</code> selected / <code>0x03</code> deselected — and the
 <code>style</code> byte values (<code>0</code>=line … <code>6</code>=dotted) are [confirmed] against the
 <a href="https://merthsoft.com/linkguide/ti83+/vars.html#style">TI link-protocol var guide</a>.</li>
@@ -627,8 +647,7 @@ their bodies do not identify TABLE’s selected-equation representation.</li>
 entry-line editor at <code>05:7303</code>, with error continuation <code>05:7329</code>. Depend=Ask
 evaluates individual cells at <code>05:637C</code>, with error continuation <code>05:644E</code>.
 See <a href="#auto-and-ask-modes-confirmed">Auto and Ask modes</a>.</li>
-<li>The selected-equation iterator, exact independent-value arithmetic, and
-complete parser/error call paths remain open. Adjacent parser byte comparisons
+<li>Selection outside ordinary function mode and full list/error paths remain open. Adjacent parser byte comparisons
 do not establish a <code>TblRng</code> special case in <code>_Find_Parse_Formula</code>.</li>
 </ul>
 
