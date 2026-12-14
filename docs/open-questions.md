@@ -54,8 +54,9 @@ See [MathPrint editor](sub-mathprint-editor.md#from-live-editor-state-to-settled
 
 ### Matrix and list paths
 
-Trace multiplication and inversion from parser entry to result. Check error
-and archive behavior by command. For `seq(`, isolate numeric evaluation from
+Test pivot thresholds under extreme scaling and compare weighted and
+transformed regressions with the unweighted fits. Check matrix error and
+archive behavior by command. For `seq(`, isolate numeric evaluation from
 editor and parse-ahead visits. See [Matrices and lists](sub-matrix-list.md).
 
 ### Parser and archive residuals

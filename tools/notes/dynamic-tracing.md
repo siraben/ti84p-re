@@ -416,7 +416,7 @@ d=$HOME/Git/tilem-headless/emu
 cc -std=c99 -O2 '-DPACKAGE_VERSION="2.0"' -I"$d" \
   tools/probes/tilem/numeric_trace.c tools/probes/tilem/tilem_probe_support.c \
   "$d"/*.c "$d"/*/*.c -lm -o "$TI84_NUMERIC_TRACE"
-python -m unittest -v tests.rom.test_numerics
+python -m unittest -v tests.rom.test_numerics tests.rom.test_logexp tests.rom.test_linear
 # Page, comma-separated logical PCs and scan codes are hexadecimal.
 # ON ENTER CLEAR SIN 1 ENTER
 "$TI84_NUMERIC_TRACE" tools/rom.bin 2 74a4,74e6,752a,75c4 29 9 f 26 22 9

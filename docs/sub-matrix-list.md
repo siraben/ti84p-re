@@ -29,8 +29,8 @@ not reduce reliably.
   skipped before reading the variable data. `_AdrLEle`/`_AdrMEle` perform
   indexing on the data layout, not on an archive-record header.
 - One shared pivoted matrix engine (`02:42A6`) implements matrix inverse `[A]⁻¹`
-  (flag `0x00`) and `det(` (flag `0x40`) with partial pivoting. `rref(`/`ref(` are
-  the same elimination family.
+  (flag `0x00`) and `det(` (flag `0x40`) by pivoted Crout factorization.
+  `rref(` and `ref(` share a separate reducer with polynomial regression.
 
 ---
 
@@ -330,27 +330,25 @@ sibling in the same `412A`–`414E` family and is inferred here. [standard]
 
 ### `[A] * [B]` — matrix multiply [confirmed]
 
-The multiply body is at `02:40BA`. It is not a defined function in the disassembly (so the
-decompiler/MCP can't reach it), so this was decoded from `rom.bin` directly with `z80dasm`,
-cross-checked against a routine Ghidra *does* define. The body is called from `02:5FFF` (the
-`*` operator handler, in the `02:5FE6` region) and reused from `02:4605` and `02:5B39`. (`0x40BA`
-is also the `_SinCosRad` bcall ID in ti83plus.inc — a hex coincidence, unrelated to this page-02
-address.)
+For two matrix literals joined by `*`, TilEm reaches `02:5B39` → `02:40BA`.
+The ROM also calls the same loop at `02:4605` and `02:5FFF`. The bcall ID
+`40BAh` names `_SinCosRad` and has no connection to this address.
 
-`40BA` is a classic O(n³) triple loop with an FP accumulator:
 ```text
-for each result cell (i,j):                  # counters at 84B7, 84B4
-    for k = 1 .. inner:                      # inner counter at 84AF
-        load [A](i,k)          (403C mele_adr_af_jp)
-        multiply by [B](k,j)   (47B9 / 0166F  FP multiply)
-        accumulate             (479F)
-    store acc -> [C](i,j)      (4064 / 405A)
+for i = A.rows down to 1:
+    for j = B.columns down to 1:
+        s = 0
+        for k = A.columns down to 1:
+            s = s + A[i,k] * B[k,j]
+        C[i,j] = s
 ```
-The three `dec (hl)` counters (`84AF` inner, `84B4`, `84B7`) each have a `jr nz` back-edge
-(`40E5`, `40F9`, `4100`); an inner-dim mismatch (`A.cols ≠ B.rows`) raises `_ErrDimMismatch`. An
-`n×n` product is `n³` `TIFloat` multiply+add steps. [confirmed] The body comes
-from direct `rom.bin` decoding; callers `02:5FFF`, `02:4605`, and `02:5B39`
-are byte-verified.
+
+The order matters because each multiply and add rounds separately. `40D0`
+has the two operands, `40D9` the partial sum, and `40F2` the cell to store.
+For `[[1,2][3,4]]*[[5,6][7,8]]` the first two pairs are `(4,8)` and `(3,6)`.
+The partial sums are `32,50`, and the four stores are `50,43,22,19`.
+The inner counters are `84AFh` and `84B4h`; `84B7h` and `84B8h` count
+output columns and rows. Incompatible inner dimensions raise `_ErrDimMismatch`.
 
 ### Transpose `[A]ᵀ` — `02:412A`, dispatched from the `ᵀ` token `0x0E` [confirmed]
 
@@ -436,50 +434,47 @@ unverified) first type-checks the operand is a matrix (`chk_op_is_matrix` (`02:6
 
 ### The engine (`42A6`) [confirmed]
 
-The following phases are pinned by their instructions. They do not yet
-establish a complete named factorization recurrence or an augmented-identity
-implementation:
+`42A7`–`42BC` requires a square matrix. For a `1×1` inverse it calls
+`_FPRecip` directly: a zero scalar gives DIVIDE BY 0, not SINGULAR MAT.
+For larger matrices the engine factors $PA=LU$ in **Crout form**. $L$ holds
+the diagonal pivots and $U$ has an implicit unit diagonal. The engine never
+needs a second matrix containing the identity.
 
-- `02:42A7`–`02:42BC` requires a square matrix and handles the `1×1`
-  case directly; inverse mode calls `_FPRecip` for that scalar. A zero
-  scalar therefore reaches the reciprocal's DIVIDE BY 0 error, not the
-  later failed-pivot SINGULAR MAT branch.
-- `02:42C4` calls the maximum-magnitude helper at `02:461C`.
-  Inverse mode initializes the permutation vector at `02:42D8`–`02:42E3`.
-- The work loop forms dot products through `02:426D` and subtracts them
-  from a selected matrix element through `02:4473` (calls at `02:4319`
-  and `02:431C`). A separate branch divides a work value by a diagonal
-  element at `02:4348` and writes it back.
-- The pivot scan at `02:41D0` compares magnitudes and swaps rows through
-  `02:43B9`/`02:414E`. It tracks swap parity in the saved mode byte;
-  inverse mode also updates the permutation vector.
-- The failed-pivot path at `02:43A1` tests mode bit 6. Inverse mode raises
-  `_ErrSingularMat`; determinant mode discards work and returns zero.
-- Determinant mode reaches the diagonal-product tail at `02:43DD`.
-  Inverse mode sets phase bit 5 and re-enters the work loop at `02:440A`,
-  then performs the arithmetic passes at `02:4410`–`02:446F` and the
-  permutation undo at `02:4470`.
-Key sub-routines (all `page_02`; names are the live Ghidra DB labels): [confirmed]
-- `461C` `mat_max_abs` — compute the matrix's max-abs element (numeric scale for the
-  near-zero pivot test).
-- `41C1` `abs_cmp_op1op2` — `|OP1|` vs `|pivot|` compare (`1A0F`/`1987` abs+compare);
-  `41D0` — scan a column for the largest-magnitude pivot (partial pivoting), calling
-  `43B9` to swap rows as it goes.
-- `43B9` / `414E` `mrow_swap_loop` / `_AdrMRow` — physical row swap / row scale
-  (whole-row moves; `414E` loads the column-count stride and swaps two complete rows via `_AdrMRow`×2 +
-  `1DDA`).
-- `4259` — swap two entries in the permutation vector at `84D5`.
-- `4473` `ele_sub_ref` — subtract the current accumulated value from a selected matrix element:
-  <code>RST8</code><br><code>CALL 403C</code><br><code>JP 2297</code> = load + `_FPSub`.
-- `426D` `col_dot_accum` / `426F` `col_dot_accum_from` — column dot-product / back-
-  substitution accumulate (`_FPMult` + `RST6`).
-- Work-value division uses `_FPDiv`; sign/inverse paths use `_InvOP1S`.
+**Pivot threshold.** `461C`–`464A` adds absolute values across each row and
+keeps the largest **row sum**, not the largest element. For an $n$-row square
+matrix, `475E`–`4771` multiplies that norm by $n$ and then by `3e-13`.
+`41C1` compares the pivot magnitude against this threshold. In TilEm,
+`[[1,2][3,4]]` gives `7` and `4.2e-12`. For a diagonal matrix with entries
+`1` and `5e-13`, `43A1` rejects the second pivot. At `6e-13` (equality) and
+`7e-13` it succeeds. A failed pivot returns zero for `det(` and raises
+`_ErrSingularMat` for inverse.
 
-`det(` therefore = forward elimination with partial pivoting, return the signed product
-of the pivots (each row swap flips the sign); a zero pivot ⇒ `det = 0` (no error).
-The inverse path has additional arithmetic and permutation passes; a failed
-pivot test raises `ERR:SINGULAR MAT`. Calling it full Gauss-Jordan or a
-particular LU variant requires a complete recurrence decode. [hypothesis]
+**Factorization.** For each pivot $p$, the engine forms the current column
+below and including the diagonal. `426D` sums products in increasing index
+order and `4473` subtracts the sum from the original entry:
+
+$$L_{ip}=A_{ip}-\sum_{k<p} L_{ik} U_{kp}.$$
+
+Here $A$ includes row exchanges already made. `41D0` scans the new column
+and swaps rows through `43B9`/`414E` **each time** it finds a strictly larger
+magnitude. `4259` swaps the corresponding permutation entries in inverse
+mode. For columns $j>p$, `4348` divides the corrected row entry by the pivot:
+
+$$U_{pj}=\left(A_{pj}-\sum_{k<p} L_{pk} U_{kj}\right)/L_{pp}.$$
+
+**Inverse.** `43FF` sets bit 5 and returns to the work loop. `4307` seeds
+the diagonal with one. `4311` forms the negative dot product below it, and
+`4348` divides by the diagonal. This overwrites $L$ with $L^{-1}$ one
+column at a time. `4425`–`442E` then computes $U^{-1}$ from the bottom row
+up, right to left. Finally `4445`–`445B` forms $U^{-1}L^{-1}$ in place,
+skipping the unchanged last row. `4470` jumps to `420F` to permute columns,
+giving $A^{-1}=U^{-1}L^{-1}P$.
+
+The [live comparisons](https://github.com/siraben/ti84p-re/blob/main/tools/tests/rom/test_linear.py)
+check all 102 writes at `405A` for four matrices of orders 2–4. Multiplying
+each result by an identity matrix exposes all 38 final entries **after**
+permutation. For `[[2,1,1][4,5,3][8,2,6]]`, the first column alone triggers
+two swaps (`2 → 4 → 8`), and the first inverse row is `1.5,−.25,−.125`.
 
 #### Determinant sign and pivot-product bytes (`02:43D8`–`02:4470`) [confirmed]
 
@@ -502,11 +497,8 @@ product of the diagonal pivots in the tail below:
   AND 1
   JP NZ,24bd    ;  *** DET SIGN ***  low bit of the
               ; saved row-swap parity → conditional _InvOP1S (negate)
-43FF (inverse branch): re-walk for the augmented-identity columns,
-  4410..446F: per-column back-substitution (4428/445B = _FPMult-accumulate,
-              442B/24bd = _InvOP1S sign flips), then JP 0x420F to undo the
-              column permutation (4259-pairs) so the inverse comes out in the
-              original row/col order.
+43FF (inverse branch): invert both triangular factors, multiply, permute columns.
+
 ```
 `02:43F9` tests the saved parity bit and `02:43FB` conditionally negates
 the determinant through `_InvOP1S` (`00:24BD`). The diagonal-product loop
@@ -595,7 +587,7 @@ and the routine and condition that triggers it.
 | `02:40BA` | matrix-multiply body | O(n³) triple loop, decoded from `rom.bin` (not a defined function in the disassembly); called from `02:5FFF`/`4605`/`5B39`. `0x40BA` in ti83plus.inc is the unrelated `_SinCosRad` bcall ID. [confirmed] |
 | `02:4108` | `identity_build` | `identity(n)`: diagonal-1 fill (token 0xB4) [confirmed] |
 | `02:412A` | `mat_transpose` | transpose `[A]ᵀ` body (token `0x0E`, dispatched `60E9`/called `60FE`): per-cell copy `dst(c,r)=src(r,c)` via the swapped dest header [confirmed] |
-| `02:414E` | `mrow_swap_loop` | row swap/scale (elimination) [confirmed] |
+| `02:414E` | `mrow_swap_loop` | whole-row exchange [confirmed] |
 | `02:4178` | `mat_fill_type1` | live DB name; single-counter per-cell fill/apply loop in the `414A`–`4178` block — not transpose [confirmed] |
 | `02:4539` | `mele_copy9_d3` | bulk row-major float-payload copy (skip 2 dim bytes, `LDIR`); used when preparing matrix work storage [confirmed] |
 | `02:5264` | `cplx_swap_dispatch` | live DB name; complex OP-pair arrange/swap (`5344`/`52D3`) reached only from the `0xBD` branch (`62D0`) — not the `0xB5`/`dim(` matrix-create branch [confirmed] |
@@ -605,7 +597,7 @@ and the routine and condition that triggers it.
 | `02:426D`/`426F` | `col_dot_accum`/`col_dot_accum_from` | column dot-product / back-substitution accumulate [confirmed] |
 | `02:42A6` | `matrix_gauss_engine` | inverse(flag 0)/det(flag 0x40) pivoted matrix engine; square-only (`H==L` guard) [confirmed] |
 | `02:4473` | `ele_sub_ref` | `[M] − factor*pivot` element step (`_FPSub`) [confirmed] |
-| `02:461C` | `mat_max_abs` | maximum absolute element (pivot tolerance) [confirmed] |
+| `02:461C` | `mat_max_abs_row_sum` | largest absolute row sum (pivot tolerance) [confirmed] |
 | `02:47C5` | `_AdrLEle` | list element address: `data+2+(i-1)*9` [confirmed] |
 | `02:47EA` | `_GetLToOP1` | list[i] → OP1 (complex-aware) [confirmed] |
 | `02:47FB` | `rcl_list_elem_to_op1` | recall list elem to OP1 [confirmed] |

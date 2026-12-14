@@ -277,7 +277,7 @@ page_02:4108	identity_build
 page_02:41D0	pivot_col_scan
 page_02:4259	perm_swap
 page_02:42A6	matrix_gauss_engine
-page_02:461C	mat_max_abs
+page_02:461C	mat_max_abs_row_sum
 page_02:47C5	_AdrLEle
 page_02:47EA	_GetLToOP1
 page_02:4829	_PutToL
@@ -425,7 +425,8 @@ page_02:453f	mele_copy9_loop
 page_02:4552	err_op1_not_posint
 page_02:4663	mat_gauss_engine
 page_02:471c	mat_elim_row
-page_02:475e	j_stat_mtx_index
+page_02:464D	mat_polynomial_reduce
+page_02:475e	mat_push_pivot_tolerance
 page_02:4773	matrix_cumulative_columns
 page_02:479f	fp_op2_apply_9d65
 page_02:47a7	fp_op1_apply_9d65

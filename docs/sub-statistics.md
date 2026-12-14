@@ -191,47 +191,25 @@ different routine on `page 0x02` (≈`02:5939`, comparator `_CpOP1OP2`) — see
 
 ## Accumulation pass [confirmed]
 
-This builds the power-sums for 1/2-Var Stats and the regression sum-setup. It makes a
-single pass over the data list(s), accumulating the power-sums needed for the
-mean, variance, and least-squares normal equations. Read from disassembly:
+The regression path does not build the whole matrix in a single walk over
+the lists. For an unweighted degree-$d$ polynomial, write $u=x-\bar x$ and
+$v=y-\bar y$. With indices starting at zero the augmented system contains
 
-```z80
-6572: CALL 6f90/6f7d         ; default freq = 1 if no freq list given
-6584: CALL 21bb              ; if freq list present, length-check vs x-list
-                             ;   → _ErrDimMismatch (2715) on mismatch
-658a: LD HL,(84d3)          ; HL = first element ptr; DE = element count
-6590: LD A,(8a36)           ; dispatch on command:
-   CP 8 (Med-Med) → jump to the resistant-line path (760f/75e4 → 79b9)
-   else compute the matrix dimension from the degree:
-        CP 1c/25/19/9 → dim=4
-        CP 5 (CubicReg) NC → dim+? ; default
-   65c1: A = dim
-   SUB 2
-   PUSH AF
-65cd: set up x/y element pointers (84d5/84d7/84db)
-65f0: ---- per-element accumulator init ----
-   LD DE,8a3a ; … CALL 1a92  ; StatN slot
-   LD DE,8a94                ; YMean/Σy slots
-   CALL 110f                 ; allocate the sums matrix (84d9 = base)
-6646..66fe: ---- per-element loop ----
-   6f6a  : conditionally logarithm-transform the current operand
-   28e4/2297 : loop bound (RST FPSub / compare)
-   6567  : helper = (RST 8: OP1→OP2)
-   LD HL,(84af)
-   CALL 6f7d ; _FPMult (238b)
-           → forms the running power x^k · freq
-   238a  : _FPSquare (Σx²)
-   238b  : _FPMult   (Σxy, Σx^(i+j))
-   RST 30: _FPAdd    → accumulate into the matrix cell / Σ-slot
-   2999/29db/29a2 : guard-clear / OP-shuffle helpers
-   66fe: JP C,6655  ; loop while elements remain
-```
+$$M_{ij}=\sum u^{i+j},\qquad b_i=\sum u^i v,\qquad 0\le i,j\le d.$$
 
-So one pass builds, for a degree-*d* fit, the symmetric moment matrix of
-power-sums `Σxⁱ` (i = 0 … 2d) and the right-hand side `Σxⁱy`, stored as a small
-2-D array reached by the RAM trampoline helpers `00:3A8F`/`3AA1`/`3AA7`/`3AAD`/`3AB9`
-(matrix-element get/set by `(row B, col C)`). `StatN`, `SumX`, `SumXSqr`, `SumY`,
-`SumYSqr`, `SumXY`, `MinX/MaxX/MinY/MaxY` are filled here directly. [confirmed]
+The fit uses centered values even though named statistics such as `SumX`
+refer to the original samples. `65C1` sets the row count, `662B` allocates
+the matrix and `662E` saves its address at `84D9h`. The loops at `6643`
+and `6646` choose a triangle entry. `6655`–`66FE` revisits the samples for
+that entry. `6663` subtracts the X mean and `66A5` subtracts the Y mean
+when forming the right-hand side. `670F` and `671B` write symmetric entries;
+`672E` writes the final column. BC holds the one-based row and column.
+
+For five samples, traces of degrees 1 through 4 reach `6663` **15, 30, 50,
+75** times and `66A5` **10, 15, 20, 25** times. These counts match one X
+scan per lower-triangle entry and one Y scan per right-hand-side entry.
+The [replay](https://github.com/siraben/ti84p-re/blob/main/tools/ti84re/rom/linear.py)
+covers full-rank, unweighted fits, not the separate frequency and transform paths.
 
 **Non-polynomial regressions transform first** [confirmed]: the front-end at
 `658a`+ checks the command code and, for `ExpReg`/`PwrReg` (`ln y`),
@@ -284,20 +262,17 @@ the population path divides by `n`, the sample path first does `_Minus1`
 
 ## Regression solver [confirmed]
 
-For a polynomial fit the moment matrix from the [accumulation pass](#accumulation-pass-confirmed) is the augmented normal-equations
-matrix `[ M | Σxⁱy ]`. `_OneVar` solves it in place by Gauss-Jordan elimination
-(not a closed-form determinant), then writes the coefficients to `QuadA…QuartE`.
+`67D4`–`67E3` saves the nonconstant right-hand-side entries on the FPS for
+the correlation calculation. The solve depends on the row count:
 
-```z80
-67c6: build/copy the augmented matrix; 84d9 = base
-67d4..67e3: scale the pivot row
-67ec: LD BC,0202
-CALL 3aad        ; pivot element (2,2)
-67f7: CALL 212d                     ; zero guard -> _ErrDomain (84h)
-67fa: RST 8 ; …                     ; pivot reciprocal
-6804: CALL 2541 (_FPDiv)            ; divide row by pivot
-680d..6815: elimination loop
-```
+- **Linear:** `67EC` reads the centered sum of squares at `(2,2)`. `67F7`
+  rejects zero with DOMAIN. `6804` divides the centered cross-product by
+  that sum and `681E` writes zero for the centered intercept.
+- **Quadratic through quartic:** `6824` calls `_ROWECH_POLY` (`4627h` →
+  `02:464D`). This entry computes its threshold from the square coefficient
+  block, restores the augmented width and joins the row reducer at `4677`,
+  not the public `ref(`/`rref(` entry at `4663`. Carry is clear, so the loop
+  eliminates above and below each pivot.
 
 The `3A:6845`–`6891` cluster, byte by byte:
 
@@ -330,13 +305,12 @@ accumulates a column-weighted residual sum over the augmented matrix. When the
 denominator is nonzero, it stores `r²` for linear fits or `R²` for higher-order
 fits in separate statVar slots at `0x8C05` and `0x8C0E`. [confirmed]
 
-```z80
-68d6..6953: back-substitution — each coeff = (rhs − Σ known·M) / pivot
-   (3aa7/3aa1 matrix access, 238b _FPMult, RST 30/RST 8 accumulate,
-    24bd _InvOP1S to subtract, 2541 _FPDiv)
-   each solved coefficient is stored via 69af → CALL 3ab9 (matrix set)
-       then copied out to the QuadA..QuartE statVars block.
-```
+`6891` adds the Y mean back to the constant term. `68A1`–`68DA` builds
+Pascal coefficients. `68E2`–`6919` multiplies them by successive powers
+of the negative X mean. For each degree $i$ in ascending order, `691B`–`6953`
+adds $c_i\binom{i}{j}(-\bar x)^{i-j}$ to each lower coefficient $c_j$.
+This translates the polynomial back to X; it is not a second solve. `6978`
+stores the coefficients highest power first from `8AEEh`.
 
 - The zero guard at `3A:67F7` calls `ram:212D`.
   That helper calls `_CkOP1FP0` and jumps to `_ErrDomain` on
@@ -389,20 +363,25 @@ stat plot reads back out of `statVars`.
 
 ---
 
-## Worked two-variable statistics and regression flow [hypothesis]
+## Worked two-variable statistics and regression flow [confirmed]
 
-1. Parser pushes the list args, sets `A = command token`, `bcall(_OneVar)`.
-2. `_OneVar` parses args → x-list ptr `(84D3)`, y-list `(84D5)`, freq `(84DB)`;
-   saves the model code to `stat_calc_command`.
-3. **Accumulation pass:** one walk of L1/L2 building `n, Σx, Σx², Σy, Σy²,
-   Σxy` and `minX/maxX/minY/maxY` into `statVars`, plus the 2×2 moment matrix.
-4. **Moments:** $\bar x=\tfrac{\sum x}{n}$, $\bar y=\tfrac{\sum y}{n}$; the sample/population
-   spreads $S_x,\sigma_x,S_y,\sigma_y$ via the variance helper (divide by $n-1$ vs $n$).
-5. **Solve:** Gauss-Jordan on the normal equations $\left[\begin{array}{cc|c}\sum 1&\sum x&\sum y\\\\\sum x&\sum x^2&\sum xy\end{array}\right]$ →
-   `b=slope`, `a=intercept` → `QuadA/QuadB`; `r` → `Corr`, `r²` → its separate stat-variable slot; equation → `RegEQ`,
-   pasted into `Y1`.
-6. Results displayed by the STAT-CALC report screen; all of x̄/Σx/…/a/b/r persist
-   in `statVars` for later recall by name (`_Rcl_StatVar`).
+Store `{1,2,3,4,5}` in L1 and `{6,11,18,27,38}` in L2. The means are 3 and
+20. Choose STAT → CALC → LinReg(ax+b). The division at `6804` is `80/10`;
+the stores at `6978` are `8,−4`. With the same lists, QuadReg builds
+
+```text
+ 5   0  10 |  0
+ 0  10   0 | 80
+10   0  34 | 14
+```
+
+The three pivots at `02:46DC` are `10,10,−7`. The centered fit is
+$v=u^2+8u-2$. Substituting $u=x-3$ and adding 20 gives $x^2+2x+3$.
+TilEm records `1,2,3` at `6978`. The
+[live tests](https://github.com/siraben/ti84p-re/blob/main/tools/tests/rom/test_linear.py)
+also check every matrix and coefficient entry for cubic and quartic data.
+For $y=x^4$ the stored leading coefficient is `1.0000000000140` and the
+constant term is `4.34e-10`, not exactly 1 and 0.
 
 ---
 
@@ -654,7 +633,7 @@ accumulate list elements (3A:6572)
     ↓
 command-specific work includes
     ├─ moments and standard deviations
-    ├─ polynomial fit via Gauss-Jordan (3A:67C6)
+    ├─ linear division or polynomial row reduction (3A:67C6)
     └─ medians and quartiles via the internal sort (3A:7935)
 ```
 
@@ -669,14 +648,14 @@ Regression also produces the fitted equation, `RegEQ`.
 | space:addr | name | what |
 |------------|------|------|
 | `3A:6420` | `_OneVar` | Shared 1/2-Var and regression entry, id 0x4BA3 |
-| `3A:6572` | `onevar_accumulate` | one-pass power-sum accumulation loop |
+| `3A:6572` | `onevar_accumulate` | moment matrix setup and repeated list scans |
 | `3A:6567` | `onevar_powmul` | running power·freq product (OP1→OP2, ×) |
 | `3A:6345` | `onevar_frame_teardown` | restore stat error frame |
 | `3A:6352` | `onevar_frame_teardown_tail` | on-error tail calling `onevar_frame_teardown` |
 | `3A:6984` | `stat_stddev_pop` | population variance/σ finalize (÷ n) |
 | `3A:6989` | `stat_stddev_samp` | sample variance/S finalize (÷ n−1) |
 | `3A:6998` | `stat_var_core` | (Σx²−n·x̄²) variance core + √ |
-| `3A:67C6` | `reg_gauss_solve` | Gauss-Jordan solve of normal equations |
+| `3A:67C6` | `reg_gauss_solve` | linear slope or polynomial row reduction |
 | `3A:69AF` | `reg_store_coeff` | write a solved coefficient (matrix set) |
 | `00:3A8F`/`3AA1`/`3AA7`/`3AAD`/`3AB9` | `stat_mtx_index/get/set` | RAM trampolines for sums-matrix element access by (row,col) |
 | `3A:6F6A` | conditional logarithm helper | apply `_LnX` when the model selector and caller mask require it |
