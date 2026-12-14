@@ -468,7 +468,7 @@ endpoint. [confirmed]
 A mixed-controller trace walks a completed fraction inside a radical in both
 directions. Its 18 states and 16 transitions enter and exit a one-child radical
 and a two-child fraction at depth two, with geometry-first cursor placement at
-both marker boundaries. The extra navigation corpus now has 139 states and 118
+both marker boundaries. The extra navigation corpus contains 139 states and 118
 transitions across 21 sequences. [confirmed]
 
 The reducer decodes each TilEm PNG and compares its black expression pixels
@@ -756,7 +756,7 @@ finite transition model rather than claimed as a natural witness. [confirmed]
 
 Page `39` layout control remains incomplete. Its class and handler tables, argument
 order, row composition, descriptor mapping, and draw paths are decoded. The
-browser-side ROM engine now translates the `39:4A74` token/action dispatch and
+browser-side ROM engine translates the `39:4A74` token/action dispatch and
 its `IY+2` exponent-context and `IY+9` fraction-context class adjustments
 through `editorTokenDispatch()`. It returns the measured-template handoff at
 `39:672E` separately from normal `39:4C27` handler lookup. [confirmed]
@@ -1132,7 +1132,7 @@ A raw interpreter of the pinned `_DarkLine` bytes checks all 131,072 ordered
 endpoint pairs for horizontal and vertical lines. It also checks all 65,536
 nonnegative delta pairs, which covers every major/minor ratio and signed-error
 sequence. Separate reverse-direction cases cover the direction branches.
-Physical MathPrint lines now compose this stepper with the translated point
+Physical MathPrint lines combine this stepper with the translated point
 state transition. A hook-handled point remains delegated to the external hook
 body and produces no inferred local LCD write.
 [confirmed]

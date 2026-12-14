@@ -894,7 +894,7 @@ Practical rules:
 - The guarded TilEm link probe verifies handler-visible assist behavior, but it
   does not establish physical signaling-rate divisors, wait states, electrical
   levels, or reset retention.
-- TilEm, Wabbitemu, MAME, and jsTIfied do not implement a connected page-35 transfer. The initialized-core Wabbitemu run confirms its port-registration, event-mask, contradictory-line-state, repeat-event, and paired-bit handler defects. The controlled port harness now drives exact endpoint FIFO packets through invalid-page cleanup, but a natural complete transfer still requires physical hardware or a device-level model.
+- TilEm, Wabbitemu, MAME, and jsTIfied do not implement a connected page-35 transfer. The initialized-core Wabbitemu run confirms its port-registration, event-mask, contradictory-line-state, repeat-event, and paired-bit handler defects. The port harness injects endpoint FIFO packets and reaches invalid-page cleanup. A complete transfer without injected packets requires hardware or a device model.
 
 ## Sources
 

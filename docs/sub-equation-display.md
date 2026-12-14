@@ -999,10 +999,10 @@ The **LEFT** trace is 34,465,218 bytes smaller, so the lexicographic minimum
 retains it and omits the **RIGHT** trace. This substitution changes retained
 bytes without changing the covered-outcome count. [confirmed]
 
-The mixed radical/fraction trace supplies the first natural `34:75B0`
-fallthrough with `A=27h`, the radical marker outside the special fraction,
-nth-root, and power set. It exercises the last two previously unseen metric
-instructions and raises metric/geometry instruction coverage to 100%. The
+In the mixed radical/fraction trace, `34:75B0` falls through because
+`A=27h` marks a radical, not a fraction, nth root or power. This path covers
+two metric instructions no other case reaches. Together the traces cover
+all metric and geometry instructions. The
 component has 77 exercised outcomes, two outcomes proven infeasible under the
 calculator ABI, and one proven infeasible under the valid **Y=** editor-entry
 invariant. All 80 outcomes are classified. [confirmed]

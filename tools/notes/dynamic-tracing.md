@@ -1,15 +1,12 @@
 # Dynamic tracing with headless TilEm
 
-Static RE (Ghidra) tells you what *could* run. A headless emulator tells you
-what *did* run, with real register and memory state. This guide drives the
-TI-84 Plus OS under a headless build of [TilEm](https://github.com/siraben/tilem-headless),
-captures an instruction trace, and maps every executed address back onto this
-repo's Ghidra model (`page_NN:addr`) and a flat `tools/rom.bin` offset.
+Use [headless TilEm](https://github.com/siraben/tilem-headless) to record
+which instructions execute for a given input. The [trace resolver](../ti84re/trace/resolve.py)
+converts logical addresses to Ghidra locations (`page_NN:addr`) and, for
+Flash, offsets in `tools/rom.bin`. Register values describe the emulator run,
+not a physical calculator.
 
-The resolver between TilEm's trace and the static model is
-[`tools/ti84re/trace/resolve.py`](../ti84re/trace/resolve.py).
-
-## Why this is non-trivial
+## How the resolver identifies a page
 
 TilEm records only the logical 16-bit PC of each instruction. On the 84+, the
 upper three 16 KiB windows can be banked flash or RAM (see
@@ -51,7 +48,7 @@ nix build .#tilem          # -> ./result/bin/tilem2  (the GUI binary; --headless
 `tilem2 --help` lists the headless options (`--trace`, `--trace-range`,
 `--trace-backtrace`, `--macro`, `--headless-record`, …).
 
-## 2. Run the ROM headless (the working recipe)
+## 2. Record an instruction trace
 
 Put your ROM at `tools/rom.bin` (same image the Ghidra build uses). Then:
 
@@ -246,7 +243,7 @@ z80dasm -a -t -g 0x4000 -S <(dd if=tools/rom.bin bs=1 skip=$((0x3F*0x4000)) coun
 Headless TilEm has no interactive breakpoints, but these patterns cover the
 same ground:
 
-### Coverage diff (the workhorse)
+### Compare coverage between runs
 
 Run the action and a baseline that differs by *only* the step of interest, then
 subtract the address sets. The difference identifies candidate code for that

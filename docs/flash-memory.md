@@ -1271,7 +1271,7 @@ python3 -m ti84re.trace.analyze_points \
 ```
 
 The same decoded command stream can be replayed into immutable Flash images at
-active journal phases. Cold TilEm boots now exercise all six phase-dispatch
+active journal phases. Cold TilEm boots exercise all six phase-dispatch
 branches. The `0xFF`, `0xFE`, `0xFC`, `0xF8`, and `0xE0` replays converge
 byte-for-byte with uninterrupted execution. The `0xF0` replay has identical
 archive bytes but completes certificate cleanup one boot earlier; cold-booting
