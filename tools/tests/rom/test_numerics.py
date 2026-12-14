@@ -10,7 +10,7 @@ from ti84re.file_hashes import file_sha256
 from ti84re.paths import DEFAULT_ROM
 from ti84re.rom import distributions as dist
 from ti84re.rom.decimal_fp import integer_power, subtract
-from ti84re.rom.solver import bracketed
+from ti84re.rom.solver import bracketed, search
 from ti84re.rom.gauss_kronrod import G, K, X, integrate
 from ti84re.rom.image import RomImage
 from ti84re.rom.rotations import reduce_radians, rotate, sincos, tables
@@ -20,6 +20,12 @@ TRACE = os.environ.get("TI84_NUMERIC_TRACE")
 
 
 class Numerics(unittest.TestCase):
+    def test_search(self):
+        self.assertEqual(search(lambda x: x), (0, 0))
+        self.assertEqual(search(lambda x: x + 2), (D("-1.6777215"), D("-3.3554431")))
+        with self.assertRaises(ValueError):
+            search(lambda x: None)
+
     def test_bracketed_solver(self):
         self.assertEqual(subtract(D("2.0000000000009"), D(2)), 0)
         self.assertEqual(subtract(D("2.0000000000010"), D(2)), D("1e-12"))
@@ -136,6 +142,36 @@ class Live(unittest.TestCase):
             events[location[3:]].append(ops)
         return events
 
+    def test_search_recovery(self):
+        cases = [
+            ("28 a 1a", lambda x: x + 2, 27, 0),
+            ("2b 28 15", lambda x: x.ln() if x > 0 else None, 31, 4),
+            (
+                "36 2d 11 28 15 b 22",
+                lambda x: (-x).sqrt() - 1 if x <= 0 else None,
+                353,
+                307,
+            ),
+        ]
+        for eq, f, count, errors in cases:
+            with self.subTest(eq=eq):
+                ev = self.run_keys(
+                    "39", "4692,46c7,43a3,432c", "2f 4 9 " + eq + " 9 30"
+                )
+                points = []
+                search(f, points.append)
+                self.assertEqual(len(points), count)
+                self.assertEqual(len(ev["46c7"]), errors)
+                self.assertEqual(len(ev["43a3"]), 1)
+                self.assertEqual(points, [real(x[0]) for x in ev["4692"][:count]])
+                self.assertEqual(points[-1], real(ev["432c"][-1][0]))
+        pole = self.run_keys("39", "4692,46c7,45b1,45a2", "2f 4 9 22 d 28 b 1a 9 30")
+        self.assertEqual(
+            [real(r[0]) for r in pole["4692"][:3]], [0, D("-1e-7"), D("1e-7")]
+        )
+        self.assertEqual(len(pole["45b1"]), 110)
+        self.assertEqual(pole["45a2"][0][6][:2], "99")
+
     def test_solver(self):
         for n, power in [(2, "2d"), (3, "e 12 3"), (8, "e 1c 3"), (10, "e 22 21 3")]:
             with self.subTest(exponent=n):
@@ -144,13 +180,14 @@ class Live(unittest.TestCase):
                     "43ec,4413,443c,4479,4547,455f,4569,4581,45dd,461b,4692",
                     f"2f 4 9 28 {power} b 1a 9 30",
                 )
-                path = []
-                root = bracketed(
-                    lambda x: subtract(integer_power(x, n), D(2)),
-                    ".8388608",
-                    "1.6777216",
-                    path.append,
-                )
+
+                def residual(x):
+                    return subtract(integer_power(x, n), D(2))
+
+                points, path = [], []
+                pair = search(residual, points.append)
+                self.assertEqual(points, [real(x[0]) for x in ev["4692"][:67]])
+                root = bracketed(residual, *pair, path.append)
                 self.assertEqual(len(ev["43ec"]), 1)
                 if n == 2:
                     self.assertEqual(len(ev["4692"]), 73)

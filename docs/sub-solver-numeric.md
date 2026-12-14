@@ -77,6 +77,39 @@ of the equation. Located around `39:468F`:
 The sign test `39:463A` reads `OP1.value.type` (`8478`) and `OP2.value.type` (`8483`), masks `0x80`
 and XORs them: Z = same sign, NZ = opposite sign — the bracket sign-change predicate. [confirmed]
 
+### Finding a bracket from zero [confirmed]
+
+With default bounds and guess zero, the solver tries 0 and `1e-7`. It needs
+**distinct residuals** before it can choose a direction. For `X²−2` the first
+two residuals both round to −2. `39:41E9` keeps the right endpoint and moves
+the left one halfway toward it. The helper at `4650` computes the half-step
+before adding it to the moving point. After 40 midpoint evaluations the
+aligned subtraction cancels to zero. The solver samples zero again, then
+tries `2e-7` and `4e-7`. Only the latter changes the rounded residual.
+
+At `42EA` the smaller absolute residual determines the direction. On the
+improving path `430B`–`4317` doubles the displacement **from a fixed anchor**.
+For `X+2` the anchor is `1e-7` and the successive probes are `−1e-7`,
+`−3e-7`, `−7e-7`, not successive powers of two. A sign change at `4354`
+transfers the last pair through `43A3`. The model reproduces every search
+argument for `X+2` and the four powers below, including 67 evaluations per
+power before the bracketed steps.
+
+An undefined sample need not end the search. `40FF`–`414A` tries the other
+side and bounds. With only one valid side, `4153` bisects toward it.
+`4650` rejects a half-step no larger than `1e-13` times the magnitude of the
+reference point, or `1e-99` at zero (`46EA` and `46E1`). In TilEm:
+
+| Expression | Search observations at `4692` |
+|---|---|
+| `ln(X)` | `0, −1e-7, −1e99, 1e-7, 0, 5e-8`; four errors, 31 evaluations through the sign change |
+| `√(−X)−1` | After `1e-7` and `1e99` fail, 305 positive midpoints fail. `471D` supplies `−1e-13`; the bracket appears on evaluation 353. |
+| `1/X−2` | `−1e-7` and `1e-7` straddle a pole. The solver enters `45B1` 110 times and exits via `45A2` with `99h` (ITERATIONS), not a root. |
+
+The replay checks the first two argument streams, not the pole recovery loop.
+It stops on unsupported restarts, including a worsening residual without a
+sign change. A sign change alone does not prove continuity.
+
 ### Iteration loop [confirmed]
 
 The **bracketed** path matches the safeguarded secant iteration of
@@ -374,8 +407,8 @@ The token widths and caller-to-body mappings above come from ROM bytes and the
 SDK token definitions. The centered derivative formula and default step are
 decoded, as are the integration entry/default tolerance and root error filter.
 
-Remaining work includes integration queue and memory limits, root bracket
-acquisition and undefined-value retries, finance-command caller mapping, and each
+Remaining work includes integration queue and memory limits, nonzero guesses,
+search restarts and post-bracket retries, finance-command caller mapping, and each
 function's variable restoration after non-local errors. Five-byte natural-loop
 OPS records belong to page `38`, as documented in
 [TI-BASIC execution](sub-tibasic.md); they are not established by the

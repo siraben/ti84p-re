@@ -16,7 +16,7 @@ See [Floating point](floating-point.md).
 ### Numerical calculus and finance
 
 Test allocation failure and extreme exponents in the Gauss–Kronrod queue.
-How does the solver obtain a bracket and recover from undefined samples?
+Trace nonzero solver guesses, direction restarts and retries inside a bracket.
 Trace finance commands from their callers rather than
 assigning unidentified code on pages `33` and `3A` by proximity.
 See [Solver and numerical methods](sub-solver-numeric.md).
