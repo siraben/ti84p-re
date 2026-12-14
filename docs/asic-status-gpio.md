@@ -402,6 +402,27 @@ same arithmetic. Ports `0x25` and `0x26` add inclusive 1 KiB bounds. See
 [Execution protection](execution-protection.md#ram-instruction-fetches) for the
 equations, complete page coverage, and physical tests. [standard]
 
+### Historical evidence for port `0x21`
+
+Jim e's [talk revision 3820](https://wikiti.brandonw.net/index.php?oldid=3820)
+(2005-08-20 UTC) reports testing pages `81h`, `83h`, `85h`, `87h`.
+Upper field zero permitted all four, one permitted `81h` and `85h`, and
+both two and three permitted only `81h` of those four. That sample cannot
+distinguish modes two and three on larger RAM. The author explicitly excluded
+an `84+SE` test. [FloppusMaximus, revision 8619](https://wikiti.brandonw.net/index.php?oldid=8619)
+(2009-10-01) describes bits 2, 3, 6 and 7 as ignored. These reports concern
+**effects**, not necessarily the value driven on a port read.
+
+[Dr. D'nar's talk revision 9982](https://wikiti.brandonw.net/index.php?oldid=9982)
+(2013-02-20) reports a TI-84 Plus SE certificate-visibility experiment with
+ports `0Eh`, `0Fh` and `21h` supporting an 8 MiB grouping. This does not
+establish installed capacity. [KermMartian's revision 10093](https://wikiti.brandonw.net/index.php?oldid=10093)
+(2013-04-18) proposes `89h` to distinguish modes two and three for hypothetical
+256 KiB RAM; the wording is tentative. None of the six talk revisions gives
+a paired write/read trace settling the `33h` versus `03h` versus `0Fh` masks.
+These are historical reports, not new hardware verification. See the
+[history retrieval command](clock-timers-power.md#where-the-divisor-tables-came-from).
+
 ## Ports `0x39` and `0x3A` GPIO
 
 The ROM treats port `0x39` as GPIO direction or configuration and port `0x3A`

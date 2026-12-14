@@ -129,7 +129,7 @@ at `02:77A6` with `A=0x80`, and doubles the result. See
   over the two trig recurrence tables (one row per digit step,
   sign-variant picked by `OP5.value.type` bit 7) — the per-step `bcd_sub_op1_op2`
   (`ram:1D8A`) / `bcd_add_8496_8480` (`ram:1D26`) are the shift-and-add BCD steps of that
-  recurrence, not a fixed polynomial and not CORDIC for the forward trig. The per-row
+  decimal CORDIC-style rotation. Forward trig extracts the rotation counts before applying them. The per-row
   decoding of `02:7201`/`02:7281` is detailed in [floating-point.md](floating-point.md).
 
 ### Inverse trig [confirmed]
@@ -151,7 +151,19 @@ at `02:77A6` with `A=0x80`, and doubles the result. See
 
 The real `_YToX` entry is bcall `47A1h`, targeting `33:6340`. It handles
 zero and sign cases, then uses repeated multiplication for suitable small
-positive integer exponents (`33:63DD`–`6408`). Its general path calls
+positive integer exponents (`33:63DD`–`6408`). The cutoff is 100: `CP 82h`
+checks the biased decimal exponent, then the sign and integer tests exclude
+negative and fractional powers. For `n=1…99`, OP2 keeps the original base;
+`DEC A` and `DAA` decrement a packed BCD count, and `33:6401` calls
+`_FPMult` exactly `n−1` times. For `2^32`, A there runs `31h,30h,29h,…,01h`.
+The live tests also check 1, 9, 10, 99 and 100. With the 105 arguments of
+`fnInt(X^32,X,-1,1)`, rounding every multiplication to 14 digits reproduces
+**105/105** callback results and both weighted sums on all seven panels.
+Five successive squarings at the same precision reproduce only 13/105.
+For instance, `.5^32` gives `2.3283064365390e-10`, not the once-rounded
+`2.3283064365387e-10`. [confirmed]
+
+Its general path calls
 `50FEh` → `02:6F1B` with `C=1` for a base-10 logarithm, multiplies by the
 saved exponent at `33:641C`, then calls `5101h` → `02:7069` for `10^x`.
 Thus this path evaluates `10^(b*log10(a))`; it does not enter at `02:6D08`.

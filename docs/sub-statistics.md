@@ -420,22 +420,145 @@ list data (sets `Xmin/Xmax/Ymin/Ymax` from `minX/maxX/minY/maxY`). See
 
 ## DISTR functions
 
-Distribution functions use the `BB` token family. For example,
-`BB 0F` is `normalcdf(` and `BB 1B` is `normalpdf(`;
-they are expression functions rather than `_OneVar` commands.
-The complete numerical caller paths remain open on this page. [standard]
+### Execution dispatch [confirmed]
 
-The macro `tools/macros/distr-normalcdf.macro` enters
-`normalcdf(0,1)` through the interactive UI. Its visits to
-`39:4A02`–`39:4F5B` belong to the MathPrint editor/layout
-family documented in [Equation display](sub-equation-display.md).
-Whole-run coverage of those routines does not identify the distribution
-calculation. A reduced trace anchored around numeric evaluation is needed.
+`BB 10` is `normalcdf(`. `BB 0F` is `inString(`, not a distribution;
+see the [token table](token-tables.md). The wizard visits page `39` for
+layout. Executing the pasted expression reaches bcall `4B9Dh` (`sta_5eef`),
+a **byte-offset dispatcher** on page `3A`. These offsets are neither menu
+positions nor second token bytes. `02:68D4` loads `1Ah` for `normalcdf(`;
+`02:668C` loads `20h` for `invNorm(` and `02:66A3` loads `0Ch` for
+`normalpdf(`. All three reach `EF 9D 4B` at `02:6A12`.
 
-The coefficient table at `3A:554F` below directly establishes a
-normal-tail approximation in the statistics code. Which DISTR entries use
-that approximation, and which use other integration or special-function
-routines, remains [hypothesis].
+```z80
+3A:5EEF  LD E,A
+3A:5EF0  LD D,0
+3A:5EF2  LD HL,5EFAh
+3A:5EF5  ADD HL,DE
+3A:5EF6  CALL 0033h       ; _LdHLind, little-endian target
+3A:5EF9  JP (HL)
+```
+
+The [live tests](https://github.com/siraben/ti84p-re/blob/main/tools/tests/rom/test_numerics.py)
+select each item from a reset 2.55MP calculator in TilEm. They compare A at
+`5EEF`, HL at `5EF9` and execution at the target. Each cell below gives
+`menu position: A → target` in hexadecimal. These are the scalar cases;
+list-valued forms can take different paths.
+
+| Family | Density or mass | Interval or cumulative | Inverse |
+|---|---|---|---|
+| Normal | `1: 0C → 441A` | `2: 1A → 4979` | `3: 20 → 5041` |
+| Student's t | `5: 08 → 4766` | `6: 18 → 47BB` | `4: 2A → 62CD` |
+| Chi-squared | `7: 0A → 4999` | `8: 16 → 473E` | — |
+| F | `9: 1C → 4B30` | `A: 14 → 4714` | — |
+| Binomial | `B: 0E → 4480` | `C: 10 → 45F0` | — |
+| Poisson | `D: 02 → 43C6` | `E: 00 → 480F` | — |
+| Geometric | `F: 04 → 46CC` | `G: 06 → 445E` | — |
+
+### Normal distribution [confirmed]
+
+`441A` standardizes the input, calls `443B` and divides by the scale.
+`443B` returns zero for exponent byte ≥ `C0h`; otherwise it computes
+$\exp(-z^2/2)/2.5066282746310$ using `ram:38A9` and the constant at `4455`.
+`4979` evaluates **upper bound first** (`4981`), then lower (`498A`), both
+through `54FD`. `4990` subtracts the two upper tails in lower-minus-upper
+order. For `normalcdf(0,1)`, the observed tails are `.15865525956313` and
+`.49999999947519`, giving `.34134473991206`. In particular the approximation
+does not return exactly one half at zero on this path. All ten intermediate
+products at `5529` match the [decimal model](https://github.com/siraben/ti84p-re/blob/main/tools/ti84re/rom/distributions.py);
+using host Decimal exponential gives a one-unit last-place difference at 1.
+
+`5041` forms the complement $q=1-p$ before calling `4F88`. The core forms
+$r=1-2q$ and returns zero immediately at the median. `5017` saves the
+polynomial argument and builds a denominator with an implicit constant one;
+`5029` evaluates coefficients in descending order. Each row of six nine-byte
+reals stores the nonconstant denominator coefficients first, then the numerator.
+
+| Condition | Table | Argument | Result before location and scale |
+|---|---|---|---|
+| $0<\lvert r\rvert\le 0.70$ | `4DB0` | $u=r^2$ | $rP_2(u)/Q_3(u)$ |
+| $0.70<\lvert r\rvert\le 0.98$ | `4DE6` | $u=\sqrt{-\ln((1-\lvert r\rvert)/2)}$ | $\operatorname{sgn}(r)P_3(u)/Q_2(u)$ |
+| $0.98<\lvert r\rvert<1$ | `4E1C` | same as above | same degrees, different coefficients |
+
+`5054`–`505E` multiplies by the scale and adds the mean. There is no Newton
+loop here. **Emulator observed:** for probabilities `.5`, `.75`, `.15`, `.149`,
+`.01`, `.005`, `.999`, the model matches the transformed argument, denominator
+and returned standard quantile exactly as 14-digit decimals wherever those
+stages run. At `.15` the central branch still applies; at `.01` the middle
+branch still applies. For `.75`, `u=.25`, denominator `.67179977341060`,
+result `.67448974945029`. A source for the coefficient sets remains unknown.
+
+### Shared gamma and beta arithmetic
+
+**ROM verified.** The helper at `42DB` computes **base-ten** log gamma.
+`ram:3873` routes to `_LogX`, and `ram:38A3` to `_TenX`. For positive inputs
+below eight it shifts the argument into `[2,3]` using the gamma recurrence,
+carrying the product or reciprocal in OP4. At `4340` it subtracts two and
+evaluates a degree-6 numerator (`4200`) over a degree-7 denominator (`423F`).
+The leading denominator coefficient is **minus one**, supplied by `_FPSub`
+at `4356`, not stored in the table. `42BD` falls through five calls to `42CC`
+then one final multiply-add. At eight and above `4376` uses the Stirling form
+
+$$
+(x-1/2)\log_{10}x-x\log_{10}e+0.39908993417906+P_5(1/x^2)/x.
+$$
+
+`427E` holds the correction coefficients. `42DE`–`42EB` checks against
+$10^6$. With `tpdf(1,20)`, `43C5` yields `6.0543366070681` and
+`5.5597630328769` for `10.5` and `10`. These agree with the decimal replay.
+
+`4849` supplies the regularized upper gamma tail $Q(a,x)$ for chi-squared
+($a=\nu/2$, $x$ half the endpoint) and Poisson ($a=\lfloor k\rfloor+1$,
+$x$ the mean). It returns one at zero. With $x<a$, `485D` seeds term and
+sum at $1/a$, multiplies successive terms by $x/(a+i)$ and stops when
+`sum >= term × 1e8`. `489D` scales the sum by $x^a e^{-x}/\Gamma(a)$ and
+complements it. **Equality takes the other branch**: `48A3` seeds a continued
+fraction with $b=x+1-a$, $C=10^{99}$, $D=1/b$. Each iteration increments
+$b$ by two and uses numerator $i(a-i)$. `4914`–`4931` tests the last factor
+against one at scale `1e-8` and stops by iteration 100. For chi-squared
+intervals from zero to 8 and 10 with ten degrees of freedom, the traces give
+17 series sums and five fraction factors respectively. The first fraction
+factor is `.42857142857142`.
+
+`4BDD` implements regularized incomplete beta. The F path at `4BC0`,
+binomial path at `4628` and t path at `47F7` share it. The scale is
+$x^a(1-x)^b/B(a,b)$; `4C41`–`4C60` compares $x$ with $(a+1)/(a+b+2)$
+to select direct or reflected evaluation. `4CA3` uses a modified Lentz
+fraction. With $s=a+2m$, the two numerators per iteration are
+
+$$
+\frac{m(b-m)x}{(s-1)s},\qquad -\frac{(a+m)(a+b+m)x}{s(s+1)}.
+$$
+
+`4D53` forms the ratios, `4D7D`–`4D98` updates the reciprocal and direct
+factors, and `4D9B` multiplies the running fraction. `4A14` clamps exponents
+below `1Dh` to $10^{-99}$. The second factor at `4D1D` ends the loop when
+its distance from one is below `3e-7` (`79h` exponent and `30h` mantissa
+threshold) or zero. `4D43`–`4D48` also stops at a three-digit iteration count.
+These recurrences resemble the incomplete-function routines in *Numerical
+Recipes*; similarity does not establish derivation. The executable model
+uses host logs and gamma for the scale, not an exact TI arithmetic emulator.
+
+### Inverse Student's t [confirmed]
+
+`62CD` prepares $q=1-p$ and the degrees of freedom. For interior probabilities,
+`62F4` calls `50EE`, which seeds $t$ with the normal upper quantile of $q$.
+`50FB` computes the t density and `5105` the upper tail. For positive $t$
+the latter is half the regularized beta at $x=\nu/(\nu+t^2)$ with parameters
+$\nu/2,1/2$; `480B` complements for negative $t$. The Newton update is
+
+$$
+\Delta=(Q_\nu(t)-q)/f_\nu(t),\qquad t\gets t+\Delta.
+$$
+
+`5117`–`5122` tests the correction **before** addition. Zero or magnitude
+below `1e-8` returns the previous iterate via `512B`. `50F4` loads `19h`
+(25 attempts). For `invT(.75,10)`, the observed iterates are `.67448974945029`,
+`.69958333672249`, `.69981204212172`, `.69981206131250`. The fourth correction
+is about `6.02e-13` and is discarded. The first two beta factors are
+`.99959444241654` and `1.0000002320345`. The tests compare every second-half
+beta factor and every Newton correction with the independent floating-point
+model, not only the final displayed quantile.
 
 ---
 
@@ -562,10 +685,10 @@ Regression also produces the fitted equation, `RegEQ`.
   coefficient of determination from the following column-weighted pass, stored through IDs
   `0x35`/`0x36` at `0x8C05`/`0x8C0E`. See the annotated `3A:6845`–`3A:6891`
   listing under [Regression solver](#regression-solver-confirmed). [confirmed]
-- **DISTR numerical cores.** The interactive `normalcdf(` trace visits
-  MathPrint UI routines, but its numerical evaluator has not been isolated.
-  The normal-tail coefficients on page `3A` are decoded; the complete
-  DISTR caller graph and algorithms remain open.
+- **DISTR numerical cores.** The scalar menu dispatch, normal quantile,
+  inverse t and shared special functions are mapped above. Remaining work:
+  list-valued calls, extreme-tail errors, the beta reflection equality case,
+  and exact reproduction of the final stored digits across all families.
 - **STAT-TESTS** (Z/T/χ²/F/ANOVA) fill `PStat…SStat`/`anovaf_vars` from their own engine on
   page `3A`. A pinned `TStat` store, the normal-tail coefficient table, and
   the UI descriptor area provide separate anchors. See

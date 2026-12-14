@@ -281,6 +281,57 @@ counter read rescales that rounded remainder against a separately rounded
 after those eight starts. This readback pattern is a TilEm quantization effect,
 not a physical counter claim. [standard]
 
+### Where the divisor tables came from
+
+**Historically documented.** Dan Englender's [first timer page, revision
+1883](https://wikiti.brandonw.net/index.php?oldid=1883) (2005-07-11) gives
+measured frequencies rather than ideal divisors. It reports `990.72 Hz` for
+`41h`, `32706.56 Hz` for `44h` and `2042.88 Hz` for `45h`. Two ways to
+normalize out a common clock error give `32706.56/990.72 = 33.013` and
+`16 × 2042.88/990.72 = 32.992`. Both favor **33** over 32. They are two
+ratios from one report, not independent experiments. No count window, raw
+trace or ASIC revision accompanies them. The much coarser `97.28 Hz` and
+rough `10 Hz` do not resolve 327 versus 328 or 3276 versus 3277.
+
+[Jim e's revision 3810](https://wikiti.brandonw.net/index.php?oldid=3810)
+(2005-08-09) instead lists `933 Hz`; [revision 5959](https://wikiti.brandonw.net/index.php?oldid=5959)
+(2007-06-27, “updated frequencies”) introduces the explicit `33,328,3277`
+ratios without a measurement record. The original report is stronger evidence
+for `41h` than counting emulators that reproduce the later table.
+
+**Counter versus clock.** Fghsgh attributes [revision 11677](https://wikiti.brandonw.net/index.php?oldid=11677)
+(2020-03-15) to personal experiments. It describes an initial counter byte of
+zero as 256 and no intervening zero on an acknowledged reload. [Revision
+11803](https://wikiti.brandonw.net/index.php?oldid=11803) (2021-06-16) adds
+the non-looping restart caveat. These observations concern the counter after
+division, not how many crystal edges generate one decrement.
+
+**Prescaler provenance.** [Revision 10045](https://wikiti.brandonw.net/index.php?oldid=10045)
+(KermMartian, 2013-03-17) discusses CPU-speed compensation for LCD delay.
+Dr. D'nar added mode 3, divisor `field+1` and the speed-zero exception on
+[port 2F](https://wikiti.brandonw.net/index.php?oldid=11648) at 23:30:19 UTC
+on 2020-03-03, then linked it from [port 30](https://wikiti.brandonw.net/index.php?oldid=11649)
+84 seconds later. These are one assertion, not two independent sources.
+Neither edit supplies the test program. Both earlier emulator code and the
+LCD-only documentation predate the timer claim; this explains a possible
+omission, not an emulator author's intent.
+
+Following the [Cemetech discussion](https://www.cemetech.net/forum/viewtopic.php?t=21171),
+compare BrandonW's [OS2 `boot.asm`, revision 69](https://brandonw.net/calculators/OS2/browser/trunk/page00/boot.asm?rev=69#L266)
+(2009-11-09, lines 266–274). All three crystal interrupt branches write zero
+to `31h`, `34h`, `37h` and return. The source explicitly disclaims timer use.
+It documents acknowledgement practice, not rate calibration.
+
+To retrieve the historical texts and edit summaries, substitute `30`, `2F`
+or `21` and repeat with the `Talk:` prefix. The API returned 11, 11 and 20
+article revisions respectively and no talk pages for `30` or `2F`.
+
+```sh
+curl -Gs https://wikiti.brandonw.net/api.php --data action=query --data format=json \
+  --data prop=revisions --data titles=83Plus:Ports:30 --data rvlimit=max \
+  --data-urlencode 'rvprop=ids|timestamp|user|comment|content'
+```
+
 ### Mode, completion, and acknowledgement
 
 | Mode/status bit | Meaning |
@@ -379,7 +430,7 @@ All operations except `_InitTimer` validate `A=0x70`. An invalid or uninitialize
 
 ### Duration encoding and hardware programming
 
-`_StartTimer` selects source `0x41`, whose tick period is $33/32768$ seconds, and mode `0x02`, which requests an interrupt without hardware looping. `timer_program_next_chunk` at `33:5EF3` programs counter `0x32` in chunks. [confirmed]
+`_StartTimer` selects source `0x41` and mode `0x02`, which requests an interrupt without hardware looping. The documented source period is $33/32768$ seconds [standard]. `timer_program_next_chunk` at `33:5EF3` programs counter `0x32` in chunks. [confirmed]
 
 For input `DE`, the high byte `D` counts full chunks of 255 and the low byte `E` supplies the final chunk. The total hardware count is therefore [confirmed]
 
@@ -612,6 +663,18 @@ The binary SHA-256 is
 [standard]
 
 ### Wabbitemu timer and RTC policy
+
+The [2010-05-16 source](https://github.com/sputt/wabbitemu/blob/d32c7c934d/hardware/83psehw.c#L683-L696)
+already has the shorter divisors. Lines 778–779 compare `lastTicks + divisor`
+**strictly below** the current tick and advance the timestamp by the divisor,
+not by the observed interval. [The 2011 timer fix](https://github.com/sputt/wabbitemu/commit/c9704e9d6a)
+changes handling of elapsed time and timer ports; the [pinned implementation](https://github.com/sputt/wabbitemu/blob/48c2dc0/hardware/83psehw.c#L908-L909)
+still uses the strict comparison. With integer ticks, initial timestamp zero
+and service every tick, decrement $n$ first becomes eligible at $nD+1$.
+For `41h`, ticks 33, 65, 97 distinguish a **one-time** offset from a repeating
+33-tick period (33, 66, 99). A single first-decrement observation cannot
+distinguish them. This is a source-derived scheduling prediction, not an ASIC
+measurement.
 
 Wabbitemu stops a programmable timer and clears its pending interrupt generation on a source write. It decodes the crystal-family divisors as `3`, `32`, `327`, `3276`, `1`, `16`, `256`, and `4096`; the three near-decimal divisors therefore differ from both the published table and TilEm. Its `0x80` and `0xC0` families both use the divided-CPU decode and ignore port `0x2F`. [standard]
 

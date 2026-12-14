@@ -3,8 +3,8 @@
 The mapped numeric paths implement root finding, numerical differentiation,
 and integration. Root and derivative callbacks repeatedly evaluate a stored
 expression through the [calculation engine](sub-calculation.md) and
-the [TI-BASIC interpreter](sub-tibasic.md). Finance-command bodies and the
-complete integration callback path remain open here.
+the [TI-BASIC interpreter](sub-tibasic.md). The bracketed root loop uses
+safeguarded secant steps; integration uses an embedded 7/15 rule.
 
 Raw opcode checks supply banked-page evidence where Ghidra does not recover a
 complete function body.
@@ -79,11 +79,46 @@ and XORs them: Z = same sign, NZ = opposite sign — the bracket sign-change pre
 
 ### Iteration loop [confirmed]
 
-The page-`39` root engine combines bracket/sign checks, half-width
-calculations, and interpolation steps. The midpoint calculation uses
-`_InvSub` followed by `_TimesPt5` at `39:443C`/`39:443F`.
-The sign helper at `39:463A` saves work values, then compares the sign
-bits of OP1 and OP2 at `39:4640`–`39:464B`.
+The **bracketed** path matches the safeguarded secant iteration of
+[SLATEC DFZERO, labels 2–9](https://www.netlib.org/slatec/src/dfzero.f)
+(Shampine and Watts, Sandia report SC-TM-70-631, September 1970; source
+revision 1992-05-01). The four-step reduction check, factor eight, sign
+normalization, minimum step, midpoint fallback and evaluation limit agree
+as a sequence. This is an algorithm comparison, not evidence that TI copied
+that source. TI also has unbracketed search and undefined-sample recovery.
+
+Using DFZERO's notation, the nine-byte FPS slots relative to `(9302h)` are
+`1:a`, `2:initial maximum residual magnitude`, `3:reference width`, `4:f(c)`,
+`5:f(b)`, `6:c`, `7:b`, `8:half-width`, `9:f(a)`. Here `b` is the current
+best estimate, `c` the other bracket endpoint, `a` the previous estimate.
+The helper at `39:473D` loads `b,c` into OP1,OP2. `39:4730` saves `b,f(b)`
+as `a,f(a)` and `39:47AE` copies that pair to `c,f(c)`. The old equation-display
+labels on those helpers did not describe their use in the solver.
+
+1. `39:43EC`–`4410` initializes the reference width to $|b-c|$ and saves
+   the larger absolute residual. At `4413`, `4798` interchanges the endpoints
+   if $|f(c)|<|f(b)|$, retaining the old best as `a`. `443C`–`4442` stores
+   $h=(c-b)/2$, **not** the midpoint. `445D`–`4463` accepts a zero residual.
+2. `476A` computes $T=10^{-13}|b|$ for nonzero `b`, otherwise `1e-99`.
+   At `446F`–`4472`, $|h|\le T$ enters the exit checks at `4608`: require
+   opposite endpoint signs and reject a residual larger than the initial
+   maximum as `SINGULARTY` (`4616`). The separate `467D` check belongs to
+   the earlier search, not this exit.
+3. `4482`–`44B6` forms $Q=f(a)-f(b)$ in OP6 and $P=(b-a)f(b)$ in OP5,
+   negating **both** if $P<0$. `44B9` saves the current pair. After four
+   steps since the last reset, `44CB`–`44DA` forces bisection if
+   $8|h|$ is at least the reference width. Otherwise `44DC`–`44E9` resets
+   the count and replaces the reference with $|h|$. A forced bisection does
+   not itself reset the count.
+4. `44EC`–`4509` chooses a signed minimum step toward `c` when
+   $P\le |QT|$. On the ordinary bracketed path `4511`–`4542` compares
+   $hQ$ with $P$. If $P\ge hQ$, `4547`–`4551` averages the endpoints;
+   otherwise `4553`–`4568` takes $b+P/Q$. Comparing products before division
+   avoids dividing by a small denominator on a rejected step.
+5. `4569` saves the trial; `4581` calls the evaluator. On ordinary success
+   `45DD` saves its residual. `45FC`–`4605` replaces `c` with `a` when the
+   new residual has the same sign as `f(c)`. Carry at `4589` instead enters
+   the separate retry path.
 
 Two iteration checks compare a 16-bit counter with `01F3h` (499).
 At `39:4479`–`39:447F`, `499-DE` branches to ITERATIONS on
@@ -98,17 +133,27 @@ The latter is multiplied into an operand at `39:4673`–`39:4676`
 before the magnitude comparison at `39:467D`. It therefore does not
 establish a universal absolute stopping rule `|b-a| < 1e-13`.
 
-The macro `tools/macros/solver-sqrt2.macro` exercises the Equation Solver
-on `X²−2=0`. The recorded observation is convergence to
-`1.4142135623731` with a zero displayed residual. The retained notes
-count 808 visits to `39:4413` and 834 to `38:5AB3`; these
-whole-run counts are not one invocation's bounded iteration count.
-A reduced trace separating solver calls and counter states is still needed.
+**Emulator observed.** From reset, `MATH`, up, Enter, `X²−2`, Enter,
+ALPHA, Enter produces one `43EC` initialization, 73 `4692` evaluations
+including the search, seven `4413` entries and **six** new bracketed trials.
+The last two search arguments are `.8388608` and `1.6777216`. DE at `4479`
+runs from zero through five. The earlier whole-run count of 808 visits is
+not the count for this invocation.
 
-The complete recurrence, interpolation acceptance conditions, and convergence
-predicate remain [hypothesis]. Half-width arithmetic and a few comparison
-sites do not by themselves identify a particular Illinois or regula-falsi
-variant.
+| Equation | New trials | Bisections | Final OP1 estimate |
+|---|---:|---:|---|
+| `X²−2` | 6 | 0 | `1.4142135623731` |
+| `X^3−2` | 7 | 0 | `1.2599210498949` |
+| `X^8−2` | 10 | 2 | `1.0905077326653` |
+| `X^10−2` | 10 | 2 | `1.0717734625363` |
+
+The [bracketed model](https://github.com/siraben/ti84p-re/blob/main/tools/ti84re/rom/solver.py)
+reproduces every `443C` endpoint pair before a trial and all 33 `4569` and
+`4581` arguments. For the tenth power, trial two rejects extrapolation
+and trial four fails the width-reduction test. Plain 14-digit subtraction
+predicts a spurious extra trial for powers 3, 8 and 10. Applying the
+`ram:234A` cancellation rule to the function value removes it. These cases
+terminate at zero residual; they do not exercise every narrow-bracket exit.
 
 `left-rt` shown on the Solver screen is the final residual `f(root)` (the
 `left-side − right-side` value the evaluator computed). [standard]
@@ -155,8 +200,110 @@ Bcall ID `4A83h` has table bytes `65 63 07`, so the callee is
 That body checks the nesting flag at `07:6365`, prepares FP work
 storage, sets the flag at `07:63D3`, and installs its error handler
 at `07:63D7`. Its loop can reach `_ErrTolTooSmall` through
-`07:6412`. The complete quadrature rule and all refinement/error
-paths have not been decoded here.
+`07:6412`. It uses **Gauss 7 / Kronrod 15**. The 19 entries are ordinary
+nine-byte real values with 14 packed mantissa digits, not extended OP slots.
+
+| Page 07 | Entries | Access |
+|---|---:|---|
+| `667C`–`66C3` | 8 | Kronrod weights, center first, then increasing distance |
+| `66C4`–`6702` | 7 | Positive abscissae, addressed as `66BB + 9*i` for `i=1…7` |
+| `6703`–`6726` | 4 | Gauss weights, center then pairs 2, 4 and 6 |
+
+The [executable table and model](https://github.com/siraben/ti84p-re/blob/main/tools/ti84re/rom/gauss_kronrod.py)
+use decimal values. The symmetric moments agree with the integral of each
+monomial through degrees 13 and 23 respectively within `3e-14`; degrees 14
+and 24 miss by about `1.85e-4` and `5.73e-9`. The nodes and weights correspond
+to [QUADPACK DQK15](https://www.netlib.org/quadpack/dqk15.f), but evaluation
+order and error processing differ. This identifies the rule, not code ancestry.
+
+#### One panel [confirmed]
+
+For original lower bound $a$, division count $N$, signed half-width
+$h=(b-a)/(2N)$ and zero-based panel $j$, the center is $c=a+(2j+1)h$.
+The `07:6642` boundary receives each argument in `OP1`. `07:6649` loads
+`HL=8483h` in the variable setup, and `07:6656` calls `ram:391B` with
+`982Ah` saved. It is not an archive worker.
+
+| Address | Decoded operations |
+|---|---|
+| `07:6583`–`65B2` | Save state, double the index, add one, multiply by half-width and add the origin. Evaluate the center once and seed both weighted sums. |
+| `07:65B5`–`65DA` | For each positive node in increasing order, evaluate `c+h*x` first and `c-h*x` second. Add the two results. |
+| `07:65DB`–`6601` | Save the pair sum, weight it for K, then `SRL A` skips G on odd indices. Even indices reuse the pair without reevaluation. |
+| `07:6603`–`6621` | Multiply each sum by signed `h`. At `661E`, `OP1=G`, `OP2=K`. `_FPSub` computes **signed** `G-K`. |
+| `07:6624`–`6641` | Add K to the running integral, increment the word at `84B4h` and add the signed difference to the running error. |
+
+The error is not the sum of absolute local differences or DQK15's rescaled
+absolute estimate. `_FPSub` enters `ram:2297`; before left normalization,
+`ram:234A`–`235A` tests six whole bytes and the high nibble of the seventh.
+If those 13 aligned digits vanish, the ordinary path returns zero. For
+`X²` on `[1,2]`, `661E` has `2.3333333333333` and `2.3333333333334`;
+`6621` has zero. The returned estimate is K. [confirmed]
+
+#### Refinement and termination
+
+`07:6736`–`674D` takes the larger of the supplied tolerance and
+$10^{-12}|K_{\rm total}|$ (`74h` biased exponent). `07:63FE`–`6401`
+accepts if this is at least the magnitude of the accumulated signed error.
+The test runs after each split, not just after a complete level. [confirmed]
+
+`84AFh` counts queued panels, `84B1h` those left at the current level.
+At a level change `07:641C`–`643B` copies the count, doubles $N$ and
+recomputes $h$. `07:6499`–`64C3` removes the parent's contributions and
+decrements both counts. `07:64C4`–`64D6` evaluates children `2*j` and
+`2*j+1` from scratch. `07:64E6`–`6543` retains each child only if its
+absolute difference exceeds the local target. A queued record occupies
+`1Bh` bytes (K, signed difference, index); `07:677A` moves existing records
+with `LDDR`. This is level-ordered bisection, not recursion or a largest-error
+priority queue. [confirmed]
+
+**Local budget.** Let $T$ be the global threshold, $E$ the total
+signed difference, $P$ the sum still queued, $Q$ the queue length and $R$
+the current-level remainder. The model reads `07:6457`–`6496` as
+$\max(T/N,(T-|E-P|)/(Q+R))$. For `X^32` over `[-1,1]`, `6496` receives
+`5e-6`, `2.5e-6`, `4.623057312735e-6`. The peaked case below distinguishes
+$Q+R$ from $2R$: at the third `6481`, `84AFh=2`, `84B1h=1`, OP1 is
+`9.9999999581e-6` and OP2 is **3**. `6496` gives `3.3333333193667e-6`.
+The lower bound uses `T/N`, not the panel half-width. [confirmed]
+
+`07:6730` sets bit 0 of `84B3h`, suppressing new queue entries. The guards
+include `visits + 2*queued >= 255` at `6546`–`6555`, a half-width exponent
+gap of 12 at `6449`–`6454`, and a failed 27-byte allocation at `651C`–`6529`.
+`642C` compares the **packed first mantissa byte** of doubled $N$ with `35h`,
+not the recursion depth with 53. With no work left, `640B`–`6412` distinguish
+the allocation flag at `84B7h` from tolerance failure. [confirmed]
+
+**Emulator observed, canonical retail 2.55MP.** The
+[direct-core tests](https://github.com/siraben/ti84p-re/blob/main/tools/notes/dynamic-tracing.md#numeric-register-traces-os-255mp)
+compare every callback argument for the first eight cases below. The model
+rounds Decimal operations to 14 digits, half up. A discontinuity exposes the
+importance of alignment before rounding: callback 375 subtracts
+`.00024205453396504` from `.100341796875`. Truncating the aligned offset
+to the 16-digit working scale before subtraction gives `.10009974234104`
+like the ROM; a single Decimal subtraction gives `.10009974234103`.
+
+| Input | Observation |
+|---|---|
+| `X²`, `[1,2]` | 15 evaluations, center `1.5` first |
+| `X²`, `[1,-1]` | 15 evaluations, center then negative node first; result `-.66666666666667` |
+| `X^32`, `[-1,1]` | 105 evaluations; centers `0,-.5,.5,-.75,-.25,.25,.75`; result `.060606060606062` |
+| `sin(100X)`, `[0,1]`, radians | 375 evaluations, 25 panels, one still queued at acceptance; result `.0013768112771500` |
+| `X²`, `[1,1]` | 15 callbacks at 1, zero integral; no empty-interval shortcut |
+| `X>.1`, `[-1,1]` | 29 panels, `.90000418269756` |
+| `1/(1+10000X²)`, `[-1,1]` | Nine panels, `.031134756985969` |
+| `X^1000`, `[-1,1]` | One panel, nine zero integrand returns, `.0000086040852157114` |
+| `X^1000`, `[1,2]` | First callback at `1.5`, handler `6669` with `A=81h` (overflow) |
+| `ln(X)`, `[-2,-1]` | First callback at `-1.5`, handler `6669` with `A=87h` (nonreal) |
+| `1/X`, `[-1,1]` | First callback at zero, then handler `6669`; no subdivision around the pole |
+| `1/X`, `[0,1]` | No endpoint sample. After 73 panels the exponent-gap guard has stopped further queuing; `6412` then `6669`. |
+
+`X^1000` demonstrates that tolerance bounds an **estimate**, not actual
+error. Both rules miss the endpoint peaks. The largest sampled magnitude is
+`.99145537112081`; the absolute difference is below `1e-5`, yet the exact
+integral is $2/1001$ and the absolute error exceeds `.0019`. Eight nonzero
+arguments produce zero results in addition to the center zero.
+
+The allocation failure and complete caught-error semantics remain unverified. The visit guard is a queue budget, not evidence of a hard
+255-call integrand limit.
 
 The labels `fnint_body` at `33:4D00` and `nderiv_body` at
 `33:4C80` do not establish those functions' identities. Neither is
@@ -227,8 +374,8 @@ The token widths and caller-to-body mappings above come from ROM bytes and the
 SDK token definitions. The centered derivative formula and default step are
 decoded, as are the integration entry/default tolerance and root error filter.
 
-Remaining work includes a complete integration-rule decode, root convergence
-and per-invocation counter traces, finance-command caller mapping, and each
+Remaining work includes integration queue and memory limits, root bracket
+acquisition and undefined-value retries, finance-command caller mapping, and each
 function's variable restoration after non-local errors. Five-byte natural-loop
 OPS records belong to page `38`, as documented in
 [TI-BASIC execution](sub-tibasic.md); they are not established by the
